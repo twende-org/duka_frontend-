@@ -633,8 +633,14 @@ export default function Products() {
         actions={
           permissions.canAddProduct && (
             <>
-              <Button variant="outline" onClick={() => setCatalogOpen(true)}>
-                <PackagePlus className="h-4 w-4 mr-2" />{t("catalog.title")}
+              <Button
+                variant="outline"
+                className="h-11 flex-1 gap-2 sm:h-10 sm:flex-none"
+                onClick={() => setCatalogOpen(true)}
+              >
+                <PackagePlus className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">{t("catalog.title")}</span>
+                <span className="sm:hidden">Katalogi</span>
               </Button>
               <Dialog open={dialogOpen} onOpenChange={(v) => {
                 setDialogOpen(v);
@@ -647,7 +653,11 @@ export default function Products() {
                 }
               }}>
                 <DialogTrigger asChild>
-                  <Button disabled={!canAddProduct && !editingProduct} className="ml-2"><Plus className="h-4 w-4 mr-2" />{t("products.add")}</Button>
+                  <Button disabled={!canAddProduct && !editingProduct} className="h-11 flex-1 gap-2 sm:h-10 sm:flex-none">
+                    <Plus className="h-4 w-4 shrink-0" />
+                    <span className="hidden sm:inline">{t("products.add")}</span>
+                    <span className="sm:hidden">Ongeza</span>
+                  </Button>
                 </DialogTrigger>
                             <DialogContent className="h-[100dvh] max-h-[100dvh] w-[100vw] max-w-[100vw] overflow-hidden rounded-none bg-background/95 p-4 backdrop-blur-sm grid-rows-[auto_minmax(0,1fr)] sm:h-[95vh] sm:max-h-[95vh] sm:w-[96vw] sm:max-w-[96vw] sm:rounded-3xl sm:p-6">
                 <DialogHeader className="flex flex-row items-center justify-between pr-8 border-b pb-4">
