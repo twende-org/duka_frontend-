@@ -12,9 +12,11 @@ import { toast } from "sonner";
 import type { Product, Stock, Customer } from "@/types";
 import { useI18n } from "@/lib/i18n";
 import { ProfessionalImage } from "@/components/common/ProfessionalImage";
+import { BarcodeScanner } from "@/components/common/BarcodeScanner";
 import ImeiPickerDialog from "./ImeiPickerDialog";
 import { useAppSelector } from "@/store/hooks";
 import { getCustomers } from "@/lib/api/domains/customers";
+import { useScanToSell, looksLikeCode } from "@/hooks/useScanToSell";
 import { type CustomerType, PricingService } from "@/services/PricingService";
 import { PaymentService } from "@/services/PaymentService";
 
@@ -71,6 +73,10 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
   const [gridSearch, setGridSearch] = useState("");
   const [showRecent] = useState(true);
   const gridSearchRef = useRef<HTMLInputElement>(null);
+  /** The committed cart, readable from async scan handlers that outlive a render. */
+  const cartRef = useRef(cart);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanNonce, setScanNonce] = useState(0);
   const { t } = useI18n();
 
   const currentShopId = useAppSelector((s) => s.shops.currentShopId);
@@ -110,7 +116,21 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
   }), [products, currentBranchId, inventory]);
   const cartTotal = useMemo(() => cart.reduce((sum, item) => sum + item.lineTotal, 0), [cart]);
 
-  const getProductStock = (id: string) => inventory.find(i => i.productId === id)?.quantity || 0;
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
+
+  // First inventory row wins, exactly as the POS has always read stock: a
+  // multi-branch shop's rows are not summed into one counter number.
+  const stockById = useMemo(() => {
+    const byProduct = new Map<string, number>();
+    inventory.forEach((row) => {
+      if (!byProduct.has(row.productId)) byProduct.set(row.productId, row.quantity || 0);
+    });
+    return byProduct;
+  }, [inventory]);
+
+  const getProductStock = (id: string) => stockById.get(id) || 0;
 
   const [recentIds, setRecentIds] = useState<string[]>([]);
 
@@ -158,16 +178,32 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
     );
   }, [activeProducts, gridSearch]);
 
+  /**
+   * A scanned device can only sit on a shelf that still holds stock, which keeps
+   * the IMEI probe to the few live models instead of the whole catalog.
+   */
+  const serialPool = useMemo(
+    () => activeProducts.filter((p) => p.requiresImei && (stockById.get(p.id) || 0) > 0),
+    [activeProducts, stockById]
+  );
+  const { resolve: resolveScan, resolving: scanResolving } = useScanToSell({
+    barcodePool: activeProducts,
+    serialPool,
+  });
+
   useEffect(() => {
     if (viewMode === "grid" && gridSearchRef.current) {
       gridSearchRef.current.focus();
     }
   }, [viewMode]);
 
-  const quickAddToCart = (p: Product, qty: number = 1) => {
+  const quickAddToCart = (p: Product, qty: number = 1, scannedToast?: string) => {
     const stock = getProductStock(p.id);
-    const existingIdx = cart.findIndex(c => c.product.id === p.id);
-    const currentCartQty = existingIdx >= 0 ? cart[existingIdx].quantity : 0;
+    // Read the committed cart, not this render's copy: a camera scan can resolve
+    // after a grid tap has already landed.
+    const current = cartRef.current;
+    const existingIdx = current.findIndex(c => c.product.id === p.id);
+    const currentCartQty = existingIdx >= 0 ? current[existingIdx].quantity : 0;
     if (currentCartQty + qty > stock) {
       toast.error(`${t("sales.stockInsufficient")} ${t("sales.remaining")}: ${stock - currentCartQty}`);
       return;
@@ -178,15 +214,102 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
     const unitPrice = PricingService.getInstance().calculatePrice(p, qty, customerType);
 
     if (existingIdx >= 0) {
-      const updated = [...cart];
+      const updated = [...current];
       const newQty = updated[existingIdx].quantity + qty;
       const disc = updated[existingIdx].discount || 0;
       updated[existingIdx] = { ...updated[existingIdx], quantity: newQty, lineTotal: Math.round(unitPrice * (1 - disc / 100) * newQty) };
       setCart(updated);
     } else {
-      setCart([...cart, { product: p, quantity: qty, discount: 0, lineTotal: Math.round(unitPrice * qty) }]);
+      setCart([...current, { product: p, quantity: qty, discount: 0, lineTotal: Math.round(unitPrice * qty) }]);
     }
-    toast.success(`${p.name} ✓`, { duration: 600 });
+    toast.success(scannedToast ?? `${p.name} ✓`, { duration: 600 });
+  };
+
+  /**
+   * A scanned device lands as a line that already names it, so the cashier never
+   * searches for the model and opens the picker by hand.
+   */
+  const attachScannedImei = (p: Product, imei: string) => {
+    const current = cartRef.current;
+    const idx = current.findIndex(c => c.product.id === p.id);
+    const stock = getProductStock(p.id);
+    const newQty = idx >= 0 ? current[idx].quantity + 1 : 1;
+
+    if (idx >= 0) {
+      const line = current[idx];
+      const picked = line.imeiNumbers || [];
+      if (picked.includes(imei)) {
+        toast.error(t("sales.scanImeiInCart").replace("{imei}", imei));
+        return;
+      }
+      if (newQty > stock) {
+        toast.error(`${t("sales.stockInsufficient")} ${t("sales.remaining")}: ${stock - line.quantity}`);
+        return;
+      }
+      const disc = line.discount || 0;
+      const unitPrice = PricingService.getInstance().calculatePrice(p, newQty, customerType);
+      const updated = [...current];
+      updated[idx] = {
+        ...line,
+        quantity: newQty,
+        imeiNumbers: [...picked, imei],
+        lineTotal: Math.round(unitPrice * (1 - disc / 100) * newQty),
+      };
+      setCart(updated);
+    } else {
+      if (stock < 1) {
+        toast.error(t("sales.stockInsufficient"));
+        return;
+      }
+      const unitPrice = PricingService.getInstance().calculatePrice(p, 1, customerType);
+      setCart([...current, { product: p, quantity: 1, discount: 0, lineTotal: Math.round(unitPrice), imeiNumbers: [imei] }]);
+    }
+
+    addToRecent(p.id);
+    setRecentIds(getRecentProductIds());
+    toast.success(t("sales.scanAddedImei").replace("{name}", p.name).replace("{imei}", imei), { duration: 1400 });
+  };
+
+  const handleScannedCode = async (raw: string) => {
+    const code = raw.trim();
+    if (!code) return;
+    // The camera decodes once per mount; re-arm it so a run of boxes stays one flow.
+    setScanNonce((n) => n + 1);
+
+    const match = await resolveScan(code);
+
+    if (match.kind === "product") {
+      setGridSearch("");
+      const existingIdx = cartRef.current.findIndex(c => c.product.id === match.product.id);
+      quickAddToCart(
+        match.product,
+        1,
+        t("sales.scanAddedProduct").replace("{name}", match.product.name)
+      );
+      // A box barcode names the model, never the device in front of you, so the
+      // picker opens on the line that still needs its IMEI.
+      if (match.product.requiresImei) {
+        setScanOpen(false);
+        setImeiPickerIdx(existingIdx >= 0 ? existingIdx : cartRef.current.length);
+      }
+      return;
+    }
+
+    if (match.kind === "imei") {
+      setGridSearch("");
+      attachScannedImei(match.product, match.imei);
+      return;
+    }
+
+    // A shop with no devices on the shelf only ever scans product barcodes here,
+    // so telling the cashier an IMEI "is sold or not in stock" would be a lie.
+    const message =
+      match.kind === "unavailable"
+        ? t("sales.scanUnavailable")
+        : serialPool.length === 0
+          ? t("sales.scanNoBarcode").replace("{code}", code)
+          : t("sales.scanUnknown").replace("{code}", code);
+    toast.error(message, { duration: 3500 });
   };
 
   const removeFromCart = (idx: number) => setCart(cart.filter((_, i) => i !== idx));
@@ -389,6 +512,19 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
         {/* Header / Search */}
         <div className="p-4 sm:p-5 pb-3 shrink-0 z-10 bg-background/95 backdrop-blur-md sticky top-0 border-b border-border/40">
           <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              onClick={() => setScanOpen(true)}
+              aria-label={t("sales.scanToSell")}
+              title={t("sales.scanToSell")}
+              className="h-12 w-12 shrink-0 rounded-xl border-border/60 bg-muted/50 text-primary shadow-inner"
+            >
+              {scanResolving
+                ? <Loader2 className="h-5 w-5 animate-spin" />
+                : <ScanLine className="h-5 w-5" />}
+            </Button>
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
               <Input
@@ -396,6 +532,15 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
                 placeholder={t("sales.searchPlaceholder")}
                 value={gridSearch}
                 onChange={(e) => setGridSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  const code = gridSearch.trim();
+                  // A code-shaped entry here is a scanner gun firing Enter, not a
+                  // typed name — sell it instead of leaving the cashier to tap.
+                  if (!looksLikeCode(code)) return;
+                  e.preventDefault();
+                  void handleScannedCode(code);
+                }}
                 className="pl-10 h-12 rounded-xl bg-muted/50 border-border/50 text-base font-medium shadow-inner focus-visible:ring-primary/30"
               />
             </div>
@@ -729,6 +874,16 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
           </div>
         </div>
       </div>
+
+      {scanOpen && (
+        <BarcodeScanner
+          key={scanNonce}
+          isOpen
+          onClose={() => setScanOpen(false)}
+          onResult={handleScannedCode}
+          title={t("sales.scanTitle")}
+        />
+      )}
 
       {imeiPickerIdx !== null && cart[imeiPickerIdx] && (
         <ImeiPickerDialog

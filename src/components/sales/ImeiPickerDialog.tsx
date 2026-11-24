@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Hash, Loader2, ScanLine, Search, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,7 @@ import { ProfessionalImage } from "@/components/common/ProfessionalImage";
 import { BarcodeScanner } from "@/components/common/BarcodeScanner";
 import { cn } from "@/lib/utils";
 import { useProductSerials } from "@/hooks/useSerialItems";
-import type { Product } from "@/types";
+import type { Product, ProductSerial } from "@/types";
 import { useI18n } from "@/lib/i18n";
 
 interface Props {
@@ -21,6 +21,9 @@ interface Props {
   onClose: () => void;
   onConfirm: (imeis: string[]) => void;
 }
+
+/** The code a unit is sold and printed under: its IMEI, or the serial when no IMEI was recorded. */
+const unitCode = (s: ProductSerial) => s.imeiNumber || s.serialNumber;
 
 /**
  * The checkout step for IMEI-tracked products: the cashier scans a box barcode
@@ -34,6 +37,10 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
   const [scanning, setScanning] = useState(false);
   const [unknownScan, setUnknownScan] = useState<string | null>(null);
   const [scanNonce, setScanNonce] = useState(0);
+  /** The device the last scan ticked, so the cashier can see it land in the list. */
+  const [lastScanned, setLastScanned] = useState<string | null>(null);
+  const scannedRowRef = useRef<HTMLButtonElement | null>(null);
+  const autoConfirmTimer = useRef<number | undefined>(undefined);
 
   const { data: serials = [], isLoading } = useProductSerials(open ? product.id : null, "in_stock");
 
@@ -42,19 +49,40 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
       setPicked(selected);
       setSearch("");
       setUnknownScan(null);
+      setLastScanned(null);
+      window.clearTimeout(autoConfirmTimer.current);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const onShelf = useMemo(() => new Set(serials.map((s) => s.imeiNumber)), [serials]);
+  useEffect(() => () => window.clearTimeout(autoConfirmTimer.current), []);
+
+  /**
+   * Every code that identifies a shelf unit, mapped to the one we keep on the
+   * sale line. A box carries both an IMEI and a serial, and the backend accepts
+   * either, so scanning the serial must tick the same row as scanning the IMEI.
+   */
+  const shelf = useMemo(() => {
+    const byCode = new Map<string, string>();
+    for (const unit of serials) {
+      const canonical = unitCode(unit);
+      for (const code of [unit.imeiNumber, unit.serialNumber]) {
+        if (code) byCode.set(code.trim().toLowerCase(), canonical);
+      }
+    }
+    return byCode;
+  }, [serials]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return serials;
-    return serials.filter((s) => s.imeiNumber.toLowerCase().includes(q));
+    return serials.filter((s) =>
+      [s.imeiNumber, s.serialNumber].some((code) => code.toLowerCase().includes(q))
+    );
   }, [serials, search]);
 
   const toggle = (imei: string) => {
+    window.clearTimeout(autoConfirmTimer.current);
     setUnknownScan(null);
     setPicked((current) =>
       current.includes(imei) ? current.filter((v) => v !== imei) : [...current, imei]
@@ -62,16 +90,33 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
   };
 
   const handleScan = (payload: string) => {
-    const imei = payload.trim();
+    const scanned = payload.trim();
     setScanNonce((n) => n + 1);
-    if (!imei) return;
-    if (onShelf.has(imei)) {
-      setPicked((current) => (current.includes(imei) ? current : [...current, imei]));
-      setUnknownScan(null);
-    } else {
-      setUnknownScan(imei);
+    if (!scanned) return;
+
+    const code = shelf.get(scanned.toLowerCase());
+    if (!code) {
+      setUnknownScan(scanned);
+      return;
+    }
+
+    const next = picked.includes(code) ? picked : [...picked, code];
+    setPicked(next);
+    setUnknownScan(null);
+    // A leftover filter hides the row that was just ticked, so the scan looks dead.
+    setSearch("");
+    setLastScanned(code);
+
+    // The last box of the line closes the picker on its own: nothing left to confirm.
+    if (required > 0 && next.length === required) {
+      setScanning(false);
+      autoConfirmTimer.current = window.setTimeout(() => onConfirm(next), 420);
     }
   };
+
+  useEffect(() => {
+    scannedRowRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [lastScanned, isLoading, serials.length]);
 
   const complete = picked.length === required;
 
@@ -140,21 +185,25 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
           ) : (
             <div className="mt-3 space-y-1.5">
               {filtered.map((serial) => {
-                const isPicked = picked.includes(serial.imeiNumber);
+                const code = unitCode(serial);
+                const isPicked = picked.includes(code);
+                const isScanned = lastScanned === code;
                 return (
                   <button
                     key={serial.id}
+                    ref={isScanned ? scannedRowRef : undefined}
                     type="button"
-                    onClick={() => toggle(serial.imeiNumber)}
+                    onClick={() => toggle(code)}
                     className={cn(
                       "flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all active:scale-[0.99]",
                       isPicked
                         ? "border-primary bg-primary/5 shadow-sm"
-                        : "border-border/60 bg-card hover:border-primary/40"
+                        : "border-border/60 bg-card hover:border-primary/40",
+                      isScanned && "ring-2 ring-primary/50"
                     )}
                   >
                     <Hash className={cn("h-3.5 w-3.5 shrink-0", isPicked ? "text-primary" : "text-muted-foreground")} />
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold">{serial.imeiNumber}</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold">{code}</span>
                     <span
                       className={cn(
                         "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
@@ -176,7 +225,11 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
               type="button"
               variant="outline"
               className="h-12 rounded-xl px-4 text-xs font-black uppercase tracking-widest"
-              onClick={() => setPicked([])}
+              onClick={() => {
+                window.clearTimeout(autoConfirmTimer.current);
+                setPicked([]);
+                setLastScanned(null);
+              }}
               disabled={picked.length === 0}
             >
               {t("common.clear")}

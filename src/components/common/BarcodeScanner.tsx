@@ -39,6 +39,8 @@ export const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ isOpen, onClose,
   const streamRef = useRef<MediaStream | null>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
   const detectorRef = useRef<BarcodeDetector | null>(null);
+  /** What this device's BarcodeDetector actually decodes, from the mount probe. */
+  const supportedFormatsRef = useRef<string[]>([]);
   const detectingRef = useRef(false);
   const emittedRef = useRef(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('environment');
@@ -78,7 +80,12 @@ export const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ isOpen, onClose,
     video.srcObject = stream;
     await video.play().catch(() => undefined);
     setStatus('scanning');
-    detectorRef.current = new Detector({ formats: SCANNER_FORMATS });
+    // Asking for a format the browser does not know throws in the constructor,
+    // which would read as "camera unavailable" on a phone that scans fine.
+    const supported = supportedFormatsRef.current;
+    detectorRef.current = new Detector({
+      formats: SCANNER_FORMATS.filter((f) => supported.includes(f)),
+    });
 
     const loop = async () => {
       const detector = detectorRef.current;
@@ -138,6 +145,7 @@ export const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ isOpen, onClose,
       if (Detector?.getSupportedFormats) {
         try {
           const supported = await Detector.getSupportedFormats();
+          supportedFormatsRef.current = supported;
           if (!cancelled && SCANNER_FORMATS.some((f) => supported.includes(f))) {
             setEngine('native');
             return;
