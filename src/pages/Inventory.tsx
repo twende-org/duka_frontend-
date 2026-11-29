@@ -832,6 +832,7 @@ export default function Inventory() {
 
       <SerialsManagerDialog
         shopId={currentShopId}
+        branchId={currentBranchId}
         product={serialsProduct}
         open={!!serialsProduct}
         onOpenChange={(v) => { if (!v) setSerialsProduct(null); }}

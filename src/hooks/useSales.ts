@@ -14,6 +14,18 @@ export function useSalesByDate(shopId: string | undefined, date: string, branchI
   });
 }
 
+export function useSalesByImei(shopId: string | undefined, imei: string, branchId?: string | null) {
+  const normalizedImei = imei.trim();
+  return useQuery({
+    queryKey: ["sales", shopId, "imei", normalizedImei, branchId || null],
+    queryFn: () => {
+      if (!shopId) return [];
+      return salesApi.getSalesByImei(shopId, normalizedImei, branchId || undefined);
+    },
+    enabled: !!shopId && !!normalizedImei,
+  });
+}
+
 export function useSalesRange(shopId: string | undefined, startDate: string, endDate: string, branchId?: string | null) {
   return useQuery({
     queryKey: ["sales", "range", shopId, startDate, endDate, branchId],

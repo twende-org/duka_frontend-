@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
-import { ClipboardPaste, Hash, ScanLine, TriangleAlert, X } from "lucide-react";
+import { ClipboardPaste, Hash, Plus, ScanLine, TriangleAlert, X, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { parseImeiInput } from "@/lib/api/domains/catalog";
+import { parseImeiGroups } from "@/lib/serials";
 import { BarcodeScanner } from "@/components/common/BarcodeScanner";
 import { useI18n } from "@/lib/i18n";
 
@@ -17,24 +17,26 @@ export interface ImeiIssues {
 }
 
 /** Same rules the backend applies, computed live so nothing waits for a 400. */
-export function imeiIssues(value: string[], knownImeis?: string[]): ImeiIssues {
+export function imeiIssues(value: string[][], knownImeis?: string[]): ImeiIssues {
   const issues: ImeiIssues = { inList: [], onShelf: [], tooLong: [] };
-  if (!knownImeis) return issues;
-  const known = new Set(knownImeis);
+  const known = new Set(knownImeis || []);
   const seen = new Set<string>();
-  for (const imei of value) {
-    if (seen.has(imei)) issues.inList.push(imei);
-    seen.add(imei);
-    if (known.has(imei)) issues.onShelf.push(imei);
-    if (imei.length > MAX_IMEI_LENGTH) issues.tooLong.push(imei);
+  for (const group of value) {
+    for (const imei of group) {
+      if (seen.has(imei)) issues.inList.push(imei);
+      seen.add(imei);
+      if (known.has(imei)) issues.onShelf.push(imei);
+      if (imei.length > MAX_IMEI_LENGTH) issues.tooLong.push(imei);
+    }
   }
   return issues;
 }
 
 interface ImeiNumbersFieldProps {
-  value: string[];
-  onChange: (next: string[]) => void;
-  /** Units the caller still needs; renders the "n/m" counter when set. */
+  /** One group per physical phone; every IMEI for that phone stays in its group. */
+  value: string[][];
+  onChange: (next: string[][]) => void;
+  /** Physical devices the caller still needs; renders the "n/m" counter when set. */
   required?: number;
   /** IMEIs the shop already holds — flagged red before the backend rejects them. */
   knownImeis?: string[];
@@ -44,12 +46,6 @@ interface ImeiNumbersFieldProps {
   className?: string;
 }
 
-/**
- * One IMEI/serial capture control shared by tap-to-add, the serials manager and
- * POS checkout. The camera reads QR labels and the 1D barcodes on phone boxes
- * (BarcodeDetector, ZXing fallback); a handheld scanner gun "types" into the
- * input and Enter commits it, which is how most counters actually scan.
- */
 export default function ImeiNumbersField({
   value,
   onChange,
@@ -62,38 +58,58 @@ export default function ImeiNumbersField({
 }: ImeiNumbersFieldProps) {
   const { t } = useI18n();
   const [input, setInput] = useState("");
+  const [extraInput, setExtraInput] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteValue, setPasteValue] = useState("");
   const [scanning, setScanning] = useState(false);
-  // Bumping the key remounts QrScanner with a fresh camera, so a run of ten
-  // boxes scans continuously instead of one scan per dialog open.
+  const [scanTarget, setScanTarget] = useState<number | null>(null);
+  const [addingTo, setAddingTo] = useState<number | null>(null);
   const [scanNonce, setScanNonce] = useState(0);
 
   const issues = useMemo(() => imeiIssues(value, knownImeis), [value, knownImeis]);
   const complete = required === undefined || value.length >= required;
 
-  const addImeis = (tokens: string[]) => {
-    const merged = [...value];
-    for (const token of tokens) {
-      const imei = token.trim().slice(0, MAX_IMEI_LENGTH);
-      if (imei && !merged.includes(imei)) merged.push(imei);
+  const addImeis = (tokens: string[], target: number | null = null) => {
+    const codes = [...new Set(tokens.map((token) => token.trim().slice(0, MAX_IMEI_LENGTH)).filter(Boolean))];
+    if (codes.length === 0) return;
+    if (target === null) {
+      onChange([...value, codes]);
+      return;
     }
-    onChange(merged);
+    onChange(value.map((group, index) => index === target
+      ? [...group, ...codes.filter((code) => !group.includes(code))]
+      : group));
   };
 
   const commitInput = () => {
-    if (!input.trim() || disabled) return;
-    addImeis([input]);
+    const valueToAdd = addingTo === null ? input : extraInput;
+    if (!valueToAdd.trim() || disabled) return;
+    const tokens = valueToAdd.split(/[\s,;]+/).map((token) => token.trim()).filter(Boolean);
+    addImeis(tokens, addingTo);
     setInput("");
+    setExtraInput("");
+    setAddingTo(null);
+  };
+
+  const startScan = (target: number | null) => {
+    setScanTarget(target);
+    setAddingTo(null);
+    setInput("");
+    setScanning(true);
   };
 
   const handleScanResult = (payload: string) => {
-    const code = payload.trim();
-    if (code) addImeis([code]);
-    setScanNonce((n) => n + 1);
+    addImeis(payload.split(/[\s,;]+/), scanTarget);
+    setScanNonce((nonce) => nonce + 1);
   };
 
-  const removeImei = (imei: string) => onChange(value.filter((v) => v !== imei));
+  const removeImei = (groupIndex: number, imei: string) => {
+    onChange(value.map((group, index) => {
+      if (index !== groupIndex) return group;
+      const next = group.filter((value) => value !== imei);
+      return next.length > 0 ? next : [];
+    }).filter((group) => group.length > 0));
+  };
 
   return (
     <div className={cn("space-y-2", className)}>
@@ -140,7 +156,7 @@ export default function ImeiNumbersField({
             size="sm"
             className="h-8 rounded-lg px-2 text-xs border-primary/30 text-primary hover:bg-primary/10"
             disabled={disabled}
-            onClick={() => setScanning(true)}
+            onClick={() => startScan(null)}
           >
             <ScanLine className="h-3.5 w-3.5 mr-1" />{t("serials.scan")}
           </Button>
@@ -150,14 +166,13 @@ export default function ImeiNumbersField({
       <div className="flex gap-2">
         <Input
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
+          onChange={(event) => setInput(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
               commitInput();
             }
           }}
-          onBlur={commitInput}
           disabled={disabled}
           inputMode="numeric"
           placeholder={placeholder ?? t("serials.placeholder")}
@@ -179,10 +194,10 @@ export default function ImeiNumbersField({
         <div className="space-y-1.5 rounded-xl border border-border/60 bg-muted/20 p-3">
           <Textarea
             value={pasteValue}
-            onChange={(e) => setPasteValue(e.target.value)}
+            onChange={(event) => setPasteValue(event.target.value)}
             disabled={disabled}
             rows={3}
-            placeholder={t("serials.pasteHint")}
+            placeholder={t("serials.pasteDevicesHint")}
             className="rounded-lg font-mono text-xs bg-background"
           />
           <div className="flex justify-end">
@@ -190,9 +205,9 @@ export default function ImeiNumbersField({
               type="button"
               size="sm"
               className="h-8 rounded-lg px-3 text-xs"
-              disabled={disabled || !parseImeiInput(pasteValue).length}
+              disabled={disabled || parseImeiGroups(pasteValue).length === 0}
               onClick={() => {
-                addImeis(parseImeiInput(pasteValue));
+                onChange([...value, ...parseImeiGroups(pasteValue)]);
                 setPasteValue("");
                 setPasteOpen(false);
               }}
@@ -205,53 +220,121 @@ export default function ImeiNumbersField({
 
       {value.length > 0 && (
         <div className="space-y-1.5">
-          {value.map((imei) => {
-            const conflict = issues.onShelf.includes(imei);
-            return (
-              <div
-                key={imei}
-                className={cn(
-                  "flex items-center gap-2 rounded-lg border px-2.5 py-1.5",
-                  conflict
-                    ? "border-destructive/40 bg-destructive/5"
-                    : "border-border/60 bg-background"
+          {value.map((group, groupIndex) => (
+            <div
+              key={`${groupIndex}-${group[0]}`}
+              className="flex items-center gap-2 rounded-lg border border-border/60 bg-background px-2 py-1.5"
+            >
+              <span className="shrink-0 text-[10px] font-black uppercase tracking-wide text-muted-foreground">
+                {t("serials.deviceNumber").replace("{n}", String(groupIndex + 1))}
+              </span>
+              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {group.map((imei) => {
+                  const conflict = issues.onShelf.includes(imei) || issues.inList.includes(imei);
+                  return (
+                    <span
+                      key={imei}
+                      className={cn(
+                        "flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 font-mono text-[11px] font-semibold",
+                        conflict
+                          ? "border-destructive/40 bg-destructive/5 text-destructive"
+                          : "border-border/60 bg-muted/40"
+                      )}
+                    >
+                      {imei}
+                      <button
+                        type="button"
+                        onClick={() => removeImei(groupIndex, imei)}
+                        disabled={disabled}
+                        aria-label={`${t("catalog.remove")} ${imei}`}
+                        className="rounded-full text-muted-foreground hover:text-destructive"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+                {addingTo === groupIndex && (
+                  <Input
+                    autoFocus
+                    value={extraInput}
+                    onChange={(event) => setExtraInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        commitInput();
+                      }
+                    }}
+                    disabled={disabled}
+                    inputMode="numeric"
+                    placeholder={t("serials.extraImeiPlaceholder")}
+                    className="h-7 w-32 shrink-0 rounded-md px-2 font-mono text-[11px]"
+                  />
                 )}
-              >
-                <Hash className={cn("h-3.5 w-3.5 shrink-0", conflict ? "text-destructive" : "text-muted-foreground")} />
-                <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold">{imei}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 rounded-md"
+                  disabled={disabled}
+                  onClick={() => startScan(groupIndex)}
+                  aria-label={`${t("serials.scan")} ${t("serials.deviceNumber").replace("{n}", String(groupIndex + 1))}`}
+                  title={t("serials.extraImei")}
+                >
+                  <ScanLine className="h-3.5 w-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 rounded-md"
+                  disabled={disabled}
+                  onClick={() => addingTo === groupIndex ? commitInput() : setAddingTo(groupIndex)}
+                  aria-label={t("serials.extraImei")}
+                  title={t("serials.extraImei")}
+                >
+                  {addingTo === groupIndex ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                </Button>
                 <button
                   type="button"
-                  onClick={() => removeImei(imei)}
+                  onClick={() => onChange(value.filter((_, index) => index !== groupIndex))}
                   disabled={disabled}
-                  aria-label={`${t("catalog.remove")} ${imei}`}
-                  className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                  aria-label={`${t("catalog.remove")} ${t("serials.deviceNumber").replace("{n}", String(groupIndex + 1))}`}
+                  className="rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
       )}
 
-      {(issues.onShelf.length > 0 || issues.tooLong.length > 0) && (
+      {(issues.inList.length > 0 || issues.onShelf.length > 0 || issues.tooLong.length > 0) && (
         <p className="flex items-start gap-1.5 text-[11px] font-semibold text-destructive">
           <TriangleAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />
           <span>
             {issues.tooLong.length > 0
               ? t("serials.tooLong")
-              : `${issues.onShelf.join(", ")} — ${t("serials.alreadyOnShelf")}`}
+              : issues.onShelf.length > 0
+                ? `${issues.onShelf.join(", ")} — ${t("serials.alreadyOnShelf")}`
+                : `${issues.inList.join(", ")} — ${t("serials.duplicateImei")}`}
           </span>
         </p>
       )}
 
-      <p className="text-[10px] font-medium text-muted-foreground">{t("serials.addHint")}</p>
+      <p className="text-[10px] font-medium text-muted-foreground">{t("serials.deviceHint")}</p>
 
       {scanning && (
         <BarcodeScanner
           key={scanNonce}
           isOpen
-          onClose={() => setScanning(false)}
+          onClose={() => {
+            setScanning(false);
+            setScanTarget(null);
+          }}
           onResult={handleScanResult}
           title={scanTitle ?? t("serials.scanTitle")}
         />

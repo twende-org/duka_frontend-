@@ -15,6 +15,7 @@ import { useAppSelector } from "@/store/hooks";
 import type { MasterCatalogProduct } from "@/types";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import CatalogStagingSheet from "./CatalogStagingSheet";
+import { toSerialItems } from "@/lib/serials";
 
 /** The seeded electronics catalog; real rows from the API are merged in. */
 const FALLBACK_CATEGORIES = [
@@ -56,9 +57,10 @@ export interface StagedSelection {
   master: MasterCatalogProduct;
   buyingPrice: string;
   sellingPrice: string;
-  /** Empty string = count from the scanned IMEIs, per the backend rule. */
+  /** Empty string = count from the scanned devices, per the backend rule. */
   quantity: string;
-  imeis: string[];
+  /** One group of IMEIs per physical phone. */
+  devices: string[][];
 }
 
 interface Props {
@@ -118,7 +120,7 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
           buyingPrice: "",
           sellingPrice: "",
           quantity: "",
-          imeis: [],
+          devices: [],
         },
       };
     });
@@ -256,10 +258,12 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
             masterProductId: line.master.id,
             buyingPrice: line.buyingPrice.trim() === "" ? undefined : Number(line.buyingPrice),
             sellingPrice: line.sellingPrice.trim() === "" ? undefined : Number(line.sellingPrice),
-            quantity: line.master.requiresImei && line.imeis.length > 0
+            quantity: line.master.requiresImei && line.devices.length > 0
               ? (line.quantity.trim() === "" ? undefined : Number(line.quantity))
               : Math.max(0, Number(line.quantity) || 0),
-            imeiNumbers: line.master.requiresImei ? line.imeis : undefined,
+            serialItems: line.master.requiresImei && line.devices.length > 0
+              ? toSerialItems(line.devices)
+              : undefined,
           }));
           try {
             const created = await tapToAdd.mutateAsync({ items, branchId });

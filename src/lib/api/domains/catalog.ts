@@ -15,6 +15,7 @@ import type { MasterCatalogProduct, Product, ProductSerial, ProductSerialStatus 
 import { getApiClient } from "../index";
 import { unwrapList } from "../client";
 import { fromApiProduct } from "./products";
+import type { SerialDeviceInput } from "../../serials";
 
 const MASTER_PRODUCTS_PATH = "/api/v1/master-products/";
 const TAP_TO_ADD_PATH = "/api/v1/products/tap-to-add/";
@@ -109,6 +110,9 @@ export function fromApiSerial(raw: unknown): ProductSerial {
     productId: refId(row.productId),
     branchId: optionalString(refId(row.branchId)),
     imeiNumber: stringOr(row.imeiNumber),
+    additionalImeiNumbers: Array.isArray(row.additionalImeiNumbers)
+      ? row.additionalImeiNumbers.filter((value): value is string => typeof value === "string")
+      : [],
     serialNumber: stringOr(row.serialNumber),
     status: SERIAL_STATUSES.includes(status as ProductSerialStatus)
       ? (status as ProductSerialStatus)
@@ -176,9 +180,12 @@ export interface TapToAddLine {
   buyingPrice?: number;
   sellingPrice?: number;
   wholesalePrice?: number;
-  /** Omit when `imeiNumbers` carry the count: one scanned device is one unit. */
+  /** Omit when `serialItems` carry the count: one device is one unit. */
   quantity?: number;
   publishToDirectory?: boolean;
+  /** One entry per physical device, each with its primary and extra IMEIs. */
+  serialItems?: SerialDeviceInput[];
+  /** Legacy flat intake: every entry is a separate single-IMEI device. */
   imeiNumbers?: string[];
 }
 
@@ -190,7 +197,8 @@ function toTapToAddItem(line: TapToAddLine): Record<string, unknown> {
   if (line.wholesalePrice !== undefined) item.wholesalePrice = line.wholesalePrice;
   if (line.quantity !== undefined) item.quantity = line.quantity;
   if (line.publishToDirectory !== undefined) item.publishToDirectory = line.publishToDirectory;
-  if (line.imeiNumbers?.length) item.imeiNumbers = line.imeiNumbers;
+  if (line.serialItems?.length) item.serialItems = line.serialItems;
+  else if (line.imeiNumbers?.length) item.imeiNumbers = line.imeiNumbers;
   return item;
 }
 
@@ -247,12 +255,12 @@ export async function getProductSerials(
  */
 export async function addProductSerials(
   productId: string,
-  input: { imeiNumbers: string[]; branchId?: string | null; addToStock?: boolean }
+  input: { serialItems: SerialDeviceInput[]; branchId?: string | null; addToStock?: boolean }
 ): Promise<ProductSerial[]> {
   const body = await getApiClient().post<unknown>(
     `${PRODUCTS_PATH}${encodeURIComponent(productId)}/serials/`,
     {
-      imeiNumbers: input.imeiNumbers,
+      items: input.serialItems,
       branchId: input.branchId || undefined,
       addToStock: input.addToStock ?? true,
     }

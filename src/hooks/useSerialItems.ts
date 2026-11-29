@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addProductSerials, getProductSerials } from "@/lib/api/domains/catalog";
 import type { ProductSerialStatus } from "@/types";
+import type { SerialDeviceInput } from "@/lib/serials";
 import { inventoryKeys } from "./useInventory";
 import { productsKeys } from "./useProducts";
 
@@ -37,7 +38,7 @@ export function useAddProductSerials(shopId: string | null, productId: string | 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: {
-      imeiNumbers: string[];
+      serialItems: SerialDeviceInput[];
       branchId?: string | null;
       addToStock?: boolean;
     }) => addProductSerials(productId!, input),

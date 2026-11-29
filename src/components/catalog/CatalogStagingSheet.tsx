@@ -30,16 +30,16 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
 
   const totalUnits = lines.reduce((sum, line) => {
     const qty = line.master.requiresImei
-      ? (line.quantity.trim() === "" ? line.imeis.length : Number(line.quantity) || 0)
+      ? (line.quantity.trim() === "" ? line.devices.length : Number(line.quantity) || 0)
       : Number(line.quantity) || 0;
     return sum + qty;
   }, 0);
 
   /** A scanned unit is a unit of stock: an explicit count must agree with it. */
   const quantityMismatches = lines.filter((line) => {
-    if (!line.master.requiresImei || line.imeis.length === 0) return false;
+    if (!line.master.requiresImei || line.devices.length === 0) return false;
     if (line.quantity.trim() === "") return false;
-    return (Number(line.quantity) || 0) !== line.imeis.length;
+    return (Number(line.quantity) || 0) !== line.devices.length;
   });
 
   const invalid = lines.length === 0 || quantityMismatches.length > 0;
@@ -137,7 +137,7 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
                     min={0}
                     value={line.quantity}
                     onChange={(e) => onUpdate(line.master.id, { quantity: e.target.value })}
-                    placeholder={line.master.requiresImei && line.imeis.length > 0 ? String(line.imeis.length) : "0"}
+                    placeholder={line.master.requiresImei && line.devices.length > 0 ? String(line.devices.length) : "0"}
                     className="h-11 rounded-xl bg-background text-sm"
                   />
                 </label>
@@ -150,8 +150,8 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
               {line.master.requiresImei && (
                 <div className="mt-3 border-t border-border/40 pt-3">
                   <ImeiNumbersField
-                    value={line.imeis}
-                    onChange={(imeis) => onUpdate(line.master.id, { imeis })}
+                    value={line.devices}
+                    onChange={(devices) => onUpdate(line.master.id, { devices })}
                     required={line.quantity.trim() === "" ? undefined : Number(line.quantity) || 0}
                   />
                 </div>

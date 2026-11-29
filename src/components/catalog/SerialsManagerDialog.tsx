@@ -14,9 +14,11 @@ import { useProductSerials, useAddProductSerials } from "@/hooks/useSerialItems"
 import type { Product } from "@/types";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
+import { serialImeis, toSerialItems } from "@/lib/serials";
 
 interface Props {
   shopId: string | null;
+  branchId?: string | null;
   product: Product | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -27,23 +29,26 @@ interface Props {
  * bulk restock entry. Both tabs read from the same endpoint the backend guards
  * with plain shop membership, so every role in the shop can audit it.
  */
-export default function SerialsManagerDialog({ shopId, product, open, onOpenChange }: Props) {
+export default function SerialsManagerDialog({ shopId, branchId, product, open, onOpenChange }: Props) {
   const { t } = useI18n();
   const [tab, setTab] = useState("shelf");
   const [search, setSearch] = useState("");
-  const [pendingImeis, setPendingImeis] = useState<string[]>([]);
+  const [pendingDevices, setPendingDevices] = useState<string[][]>([]);
   const [addToStock, setAddToStock] = useState(true);
 
   const productId = open ? product?.id ?? null : null;
   const { data: serials = [], isLoading } = useProductSerials(productId, "in_stock");
   const addSerials = useAddProductSerials(shopId, productId);
 
-  const shelfImeis = useMemo(() => serials.map((s) => s.imeiNumber), [serials]);
+  const shelfImeis = useMemo(() => serials.flatMap(serialImeis), [serials]);
+  const pendingImeis = useMemo(() => pendingDevices.flat(), [pendingDevices]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return serials;
-    return serials.filter((s) => s.imeiNumber.toLowerCase().includes(q));
+    return serials.filter((s) =>
+      [...serialImeis(s), s.serialNumber].some((code) => code.toLowerCase().includes(q))
+    );
   }, [serials, search]);
 
   const conflictsOnShelf = pendingImeis.filter((imei) => shelfImeis.includes(imei));
@@ -51,24 +56,28 @@ export default function SerialsManagerDialog({ shopId, product, open, onOpenChan
   const close = () => {
     onOpenChange(false);
     setSearch("");
-    setPendingImeis([]);
+    setPendingDevices([]);
     setAddToStock(true);
     setTab("shelf");
   };
 
   const handleSubmit = async () => {
-    if (!pendingImeis.length || conflictsOnShelf.length > 0 || addSerials.isPending) return;
+    if (!pendingDevices.length || conflictsOnShelf.length > 0 || addSerials.isPending) return;
     try {
-      const created = await addSerials.mutateAsync({ imeiNumbers: pendingImeis, addToStock });
+      const created = await addSerials.mutateAsync({
+        serialItems: toSerialItems(pendingDevices),
+        branchId,
+        addToStock,
+      });
       toast.success(t("serials.saved").replace("{n}", String(created.length)));
-      setPendingImeis([]);
+      setPendingDevices([]);
       setTab("shelf");
     } catch {
       // The mutation state carries the backend message; it renders inline below.
     }
   };
 
-  const addBlocked = pendingImeis.length === 0 || conflictsOnShelf.length > 0 || addSerials.isPending;
+  const addBlocked = pendingDevices.length === 0 || conflictsOnShelf.length > 0 || addSerials.isPending;
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) close(); }}>
@@ -118,7 +127,9 @@ export default function SerialsManagerDialog({ shopId, product, open, onOpenChan
                 {filtered.map((serial) => (
                   <div key={serial.id} className="flex items-center gap-2 rounded-xl border border-border/60 bg-card px-3 py-2.5">
                     <Hash className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold">{serial.imeiNumber}</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold" title={serialImeis(serial).join(" / ")}>
+                      {serialImeis(serial).join(" / ") || serial.serialNumber}
+                    </span>
                     <Badge variant="secondary" className="rounded-md whitespace-nowrap text-[10px]">
                       {t("serials.statusInStock")}
                     </Badge>
@@ -130,8 +141,8 @@ export default function SerialsManagerDialog({ shopId, product, open, onOpenChan
 
           <TabsContent value="add" className="mt-0 min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
             <ImeiNumbersField
-              value={pendingImeis}
-              onChange={setPendingImeis}
+              value={pendingDevices}
+              onChange={setPendingDevices}
               knownImeis={shelfImeis}
               scanTitle={t("serials.scanTitle")}
             />
@@ -161,7 +172,7 @@ export default function SerialsManagerDialog({ shopId, product, open, onOpenChan
               {addSerials.isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                `${t("serials.add")} (${pendingImeis.length})`
+                `${t("serials.add")} (${pendingDevices.length})`
               )}
             </Button>
           </TabsContent>

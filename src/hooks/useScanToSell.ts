@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getProductSerials } from "@/lib/api/domains/catalog";
 import { serialKeys } from "./useSerialItems";
+import { serialCodes, serialImeis } from "@/lib/serials";
 import type { Product } from "@/types";
 
 /** Shelf reads a scan triggers, in flight at once: past this the counter waits on the network. */
@@ -18,8 +19,8 @@ export function looksLikeCode(text: string): boolean {
 export type ScannedMatch =
   /** The code is a product's catalogue barcode: sell one unit of it. */
   | { kind: "product"; product: Product }
-  /** A device's IMEI, or its serial number when that is all the shop recorded. */
-  | { kind: "imei"; product: Product; imei: string }
+  /** A device's IMEI/serial matched; all IMEIs still belong to this one unit. */
+  | { kind: "imei"; product: Product; imei: string; serialItemId: string; imeiNumbers: string[] }
   /** No barcode and no in-stock unit carries this code. */
   | { kind: "none" }
   /** The shelf could not be read; do not claim the code is sold. */
@@ -72,13 +73,17 @@ export function useScanToSell({ barcodePool, serialPool }: Pools) {
                   staleTime: 15_000,
                 });
                 const matches = (value: string) => value.trim().toLowerCase() === lower;
-                // A unit may be registered by serial alone; the backend accepts
-                // either code on the sale line, so neither is a reason to stall.
-                const unit = serials.find(
-                  (s) => matches(s.imeiNumber) || (s.serialNumber ? matches(s.serialNumber) : false)
+                const unit = serials.find((serial) =>
+                  serialCodes(serial).some(matches)
                 );
+                const imeiNumbers = unit ? serialImeis(unit) : [];
                 return unit
-                  ? { product, imei: unit.imeiNumber || unit.serialNumber || code }
+                  ? {
+                      product,
+                      imei: unit.imeiNumber || unit.serialNumber || code,
+                      serialItemId: unit.id,
+                      imeiNumbers: imeiNumbers.length > 0 ? imeiNumbers : [unit.serialNumber || code],
+                    }
                   : null;
               } catch {
                 failures += 1;
@@ -87,7 +92,15 @@ export function useScanToSell({ barcodePool, serialPool }: Pools) {
             })
           );
           const hit = hits.find((h) => h !== null);
-          if (hit) return { kind: "imei", product: hit.product, imei: hit.imei };
+          if (hit) {
+            return {
+              kind: "imei",
+              product: hit.product,
+              imei: hit.imei,
+              serialItemId: hit.serialItemId,
+              imeiNumbers: hit.imeiNumbers,
+            };
+          }
         }
       } finally {
         setResolving(false);

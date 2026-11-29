@@ -16,9 +16,10 @@ import { BarcodeScanner } from "@/components/common/BarcodeScanner";
 import ImeiPickerDialog from "./ImeiPickerDialog";
 import { useAppSelector } from "@/store/hooks";
 import { getCustomers } from "@/lib/api/domains/customers";
-import { useScanToSell, looksLikeCode } from "@/hooks/useScanToSell";
+import { useScanToSell, looksLikeCode, type ScannedMatch } from "@/hooks/useScanToSell";
 import { type CustomerType, PricingService } from "@/services/PricingService";
 import { PaymentService } from "@/services/PaymentService";
+import { quantityAfterDeviceScan } from "@/lib/serials";
 
 export interface CartItem {
   product: Product;
@@ -27,6 +28,8 @@ export interface CartItem {
   lineTotal: number;
   /** The exact devices selling with this line, when the product tracks IMEIs. */
   imeiNumbers?: string[];
+  /** One stock-row id per physical device; this is what quantity counts. */
+  serialItemIds?: string[];
 }
 
 interface Props {
@@ -229,19 +232,21 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
    * A scanned device lands as a line that already names it, so the cashier never
    * searches for the model and opens the picker by hand.
    */
-  const attachScannedImei = (p: Product, imei: string) => {
+  const attachScannedImei = (p: Product, match: Extract<ScannedMatch, { kind: "imei" }>) => {
     const current = cartRef.current;
     const idx = current.findIndex(c => c.product.id === p.id);
     const stock = getProductStock(p.id);
-    const newQty = idx >= 0 ? current[idx].quantity + 1 : 1;
 
     if (idx >= 0) {
       const line = current[idx];
       const picked = line.imeiNumbers || [];
-      if (picked.includes(imei)) {
-        toast.error(t("sales.scanImeiInCart").replace("{imei}", imei));
+      const pickedIds = line.serialItemIds || [];
+      if (pickedIds.includes(match.serialItemId) || match.imeiNumbers.some((imei) => picked.includes(imei))) {
+        toast.error(t("sales.scanImeiInCart").replace("{imei}", match.imei));
         return;
       }
+      const quantity = Number(line.quantity) || 0;
+      const newQty = quantityAfterDeviceScan(quantity, pickedIds.length);
       if (newQty > stock) {
         toast.error(`${t("sales.stockInsufficient")} ${t("sales.remaining")}: ${stock - line.quantity}`);
         return;
@@ -252,7 +257,8 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
       updated[idx] = {
         ...line,
         quantity: newQty,
-        imeiNumbers: [...picked, imei],
+        imeiNumbers: [...new Set([...picked, ...match.imeiNumbers])],
+        serialItemIds: [...pickedIds, match.serialItemId],
         lineTotal: Math.round(unitPrice * (1 - disc / 100) * newQty),
       };
       setCart(updated);
@@ -262,12 +268,19 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
         return;
       }
       const unitPrice = PricingService.getInstance().calculatePrice(p, 1, customerType);
-      setCart([...current, { product: p, quantity: 1, discount: 0, lineTotal: Math.round(unitPrice), imeiNumbers: [imei] }]);
+      setCart([...current, {
+        product: p,
+        quantity: 1,
+        discount: 0,
+        lineTotal: Math.round(unitPrice),
+        imeiNumbers: match.imeiNumbers,
+        serialItemIds: [match.serialItemId],
+      }]);
     }
 
     addToRecent(p.id);
     setRecentIds(getRecentProductIds());
-    toast.success(t("sales.scanAddedImei").replace("{name}", p.name).replace("{imei}", imei), { duration: 1400 });
+    toast.success(t("sales.scanAddedImei").replace("{name}", p.name).replace("{imei}", match.imei), { duration: 1400 });
   };
 
   const handleScannedCode = async (raw: string) => {
@@ -297,7 +310,7 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
 
     if (match.kind === "imei") {
       setGridSearch("");
-      attachScannedImei(match.product, match.imei);
+      attachScannedImei(match.product, match);
       return;
     }
 
@@ -399,7 +412,7 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
     // the backend rejects the sale otherwise, so catch it before the request.
     const imeiLine = validCart.find((c) => {
       if (!c.product.requiresImei) return false;
-      const picked = c.imeiNumbers?.length || 0;
+      const picked = c.serialItemIds?.length || 0;
       if (picked === 0 && imeiBypass) return false;
       return picked !== (Number(c.quantity) || 0);
     });
@@ -659,7 +672,7 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
                         </div>
                         <p className="text-xs font-bold text-primary/70">{formatTZS(PricingService.getInstance().calculatePrice(item.product, item.quantity, customerType))} / {item.product.unit || "pcs"}</p>
                         {item.product.requiresImei && (() => {
-                          const picked = item.imeiNumbers?.length || 0;
+                          const picked = item.serialItemIds?.length || 0;
                           const needed = Number(item.quantity) || 0;
                           const ok = picked > 0 && picked === needed;
                           return (
@@ -669,7 +682,7 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
                               className={`mt-1.5 flex w-fit items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-black uppercase tracking-wider transition-colors ${ok ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600" : "border-amber-500/40 bg-amber-500/10 text-amber-600"}`}
                             >
                               <ScanLine className="h-3 w-3" />
-                              {t("sales.imeiLineCount").replace("{n}", String(picked)).replace("{m}", String(needed))}
+                              {t("sales.deviceLineCount").replace("{n}", String(picked)).replace("{m}", String(needed))}
                             </button>
                           );
                         })()}
@@ -889,12 +902,17 @@ export default function SaleCart({ products, inventory, onSubmit, canSaveDraft, 
         <ImeiPickerDialog
           product={cart[imeiPickerIdx].product}
           required={Number(cart[imeiPickerIdx].quantity) || 0}
-          selected={cart[imeiPickerIdx].imeiNumbers || []}
+          selectedIds={cart[imeiPickerIdx].serialItemIds || []}
+          selectedImeis={cart[imeiPickerIdx].imeiNumbers || []}
           open
           onClose={() => setImeiPickerIdx(null)}
-          onConfirm={(imeis) => {
+          onConfirm={(selection) => {
             const updated = [...cart];
-            updated[imeiPickerIdx] = { ...updated[imeiPickerIdx], imeiNumbers: imeis };
+            updated[imeiPickerIdx] = {
+              ...updated[imeiPickerIdx],
+              serialItemIds: selection.serialItemIds,
+              imeiNumbers: selection.imeiNumbers,
+            };
             setCart(updated);
             setImeiPickerIdx(null);
           }}

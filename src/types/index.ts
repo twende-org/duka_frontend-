@@ -225,6 +225,7 @@ export interface Sale {
   buyingPrice?: number;
   paymentMethod: string;
   date: string;
+  createdAt?: string;
   shopId: string;
   shopName?: string;
   branchId?: string; // The branch where the sale occurred
@@ -474,6 +475,8 @@ export interface OrderItem {
    * never rewrites the units it already printed.
    */
   imeiNumbers?: string[];
+  /** One stock-row id per physical device, including phones with several IMEIs. */
+  serialItemIds?: string[];
 }
 
 export interface FulfillmentDetails {
@@ -806,6 +809,8 @@ export interface ProductSerial {
   productId: string;
   branchId?: string;
   imeiNumber: string;
+  /** Extra SIM identifiers for the same physical phone; never extra stock. */
+  additionalImeiNumbers?: string[];
   serialNumber: string;
   status: ProductSerialStatus;
   /** Set once a checkout links the unit to a sale line. */

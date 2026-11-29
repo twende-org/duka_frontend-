@@ -1,6 +1,6 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, type FormEvent } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, ShoppingCart, Search, Wallet, Smartphone, Banknote, CreditCard, Printer, Undo2 } from "lucide-react";
+import { Plus, ShoppingCart, Search, Wallet, Smartphone, Banknote, CreditCard, Printer, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { useProducts } from "@/hooks/useProducts";
-import { useSalesByDate, useCreateSale, useCreateDraftSale, useConfirmDraftSale, useDeleteDraftSale } from "@/hooks/useSales";
+import { useSalesByDate, useSalesByImei, useCreateSale, useCreateDraftSale, useConfirmDraftSale, useDeleteDraftSale } from "@/hooks/useSales";
 import { getCustomers, addCustomer } from "@/lib/api/domains/customers";
 import { fetchActiveShift, openNewShift, closeActiveShift } from "@/store/shiftsSlice";
 import { ErrorAlert } from "@/components/ErrorAlert";
@@ -72,6 +72,13 @@ export default function Sales() {
   const [filterPayment, setFilterPayment] = useState("all");
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("completed");
+  const [imeiInput, setImeiInput] = useState("");
+  const [activeImei, setActiveImei] = useState("");
+  const { data: imeiSales = [], isFetching: imeiLoading, error: imeiError } = useSalesByImei(
+    currentShopId, activeImei, currentBranchId
+  );
+  const isImeiSearch = activeImei.trim().length > 0;
+  const historyError = isImeiSearch ? imeiError : salesError;
 
   const currentShop = shops.find(s => s.id === currentShopId);
 
@@ -140,7 +147,8 @@ export default function Sales() {
           quantity: item.quantity,
           price: item.product.sellingPrice,
           subtotal: item.lineTotal,
-          ...(item.imeiNumbers?.length ? { imeiNumbers: item.imeiNumbers } : {})
+          ...(item.imeiNumbers?.length ? { imeiNumbers: item.imeiNumbers } : {}),
+          ...(item.serialItemIds?.length ? { serialItemIds: item.serialItemIds } : {})
         }))
       };
 
@@ -201,6 +209,16 @@ export default function Sales() {
   };
 
   const closeReceipt = () => { setReceiptOpen(false); setLastCompletedSale(null); };
+
+  const handleImeiSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setActiveImei(imeiInput.trim());
+  };
+
+  const clearImeiSearch = () => {
+    setImeiInput("");
+    setActiveImei("");
+  };
 
   const handleOpenShift = async () => {
     if (!currentShopId || !user) return;
@@ -295,7 +313,7 @@ export default function Sales() {
   const shiftDigitalSales = completedSales.filter(s => ["M-Pesa", "Tigo Pesa", "Airtel Money", "Benki"].includes(s.paymentMethod)).reduce((sum, s) => sum + s.totalPrice, 0);
   const shiftDebtSales = completedSales.filter(s => s.paymentMethod === "Mkopo").reduce((sum, s) => sum + s.totalPrice, 0);
 
-  const renderSaleRows = (rows: Sale[], isVoided: boolean) => (
+  const renderSaleRows = (rows: Sale[], isVoided: boolean, emptyMessage = t("sales.noSales")) => (
     <>
       {/* Desktop table */}
       <div className="hidden md:block rounded-xl border bg-card overflow-hidden shadow-sm">
@@ -310,7 +328,7 @@ export default function Sales() {
                 <th className="px-4 py-3 font-medium text-right">{t("sales.total")}</th>
                 <th className="px-4 py-3 font-medium text-center w-[120px]">{t("sales.payment")}</th>
                 <th className="px-4 py-3 font-medium">{t("sales.date")}</th>
-                <th className="px-4 py-3 font-medium text-right">Action</th>
+                <th className="px-4 py-3 font-medium text-right">{t("sales.action")}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -319,7 +337,7 @@ export default function Sales() {
                   <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
                     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
                       <ShoppingCart className="mx-auto h-8 w-8 mb-3 opacity-20" />
-                      {t("sales.noSales")}
+                      {emptyMessage}
                     </motion.div>
                   </td>
                 </tr>
@@ -364,7 +382,7 @@ export default function Sales() {
                           )}
                           <Button size="sm" variant="outline" onClick={() => setLastCompletedSale(s)} className="gap-2 transition-transform duration-200 hover:-translate-y-0.5">
                             <Printer className="h-4 w-4" />
-                            Receipt
+                            {t("sales.receipt")}
                           </Button>
                         </div>
                       </td>
@@ -382,7 +400,7 @@ export default function Sales() {
         {rows.length === 0 ? (
           <div className="rounded-xl border border-dashed py-12 text-center text-muted-foreground">
             <ShoppingCart className="mx-auto h-8 w-8 mb-3 opacity-20" />
-            {t("sales.noSales")}
+            {emptyMessage}
           </div>
         ) : rows.map((s, i) => (
           <motion.div
@@ -415,7 +433,7 @@ export default function Sales() {
                 </Button>
               )}
               <Button size="sm" variant="outline" className="gap-2" onClick={() => setLastCompletedSale(s)}>
-                <Printer className="h-4 w-4" /> Receipt
+                <Printer className="h-4 w-4" /> {t("sales.receipt")}
               </Button>
             </div>
           </motion.div>
@@ -427,7 +445,7 @@ export default function Sales() {
 
   return (
     <div className="space-y-6 pb-12 fade-in-up">
-      <ErrorAlert error={salesError?.message || null} onClear={() => {}} />
+      <ErrorAlert error={historyError?.message || null} onClear={() => {}} />
       <PageHeader
         title={t("sales.title")}
         description={t("sales.subtitle")}
@@ -579,11 +597,78 @@ export default function Sales() {
         </div>
       )}
 
+      {currentShopId && (
+        <Card className="border-primary/20 bg-primary/[0.03] shadow-sm">
+          <CardContent className="space-y-4 p-4 sm:p-6">
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Smartphone className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold sm:text-base">{t("sales.imeiHistoryTitle")}</h2>
+                <p id="imei-history-hint" className="mt-0.5 text-xs text-muted-foreground">
+                  {t("sales.imeiHistoryHint")}
+                </p>
+              </div>
+            </div>
+            <form onSubmit={handleImeiSearch} className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="imei-history-search"
+                  type="text"
+                  inputMode="numeric"
+                  enterKeyHint="search"
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  maxLength={100}
+                  value={imeiInput}
+                  onChange={(event) => setImeiInput(event.target.value)}
+                  placeholder={t("sales.imeiHistoryPlaceholder")}
+                  aria-label={t("sales.imeiHistoryInputLabel")}
+                  aria-describedby="imei-history-hint"
+                  className="h-11 pl-9 font-mono"
+                />
+              </div>
+              <Button type="submit" disabled={!imeiInput.trim()} className="h-11 shrink-0 px-4">
+                {t("sales.imeiHistorySearch")}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
       {!currentShopId ? (
         <div className="text-center py-12">
           <ShoppingCart className="mx-auto h-12 w-12 text-muted-foreground mb-3" />
           <p className="text-muted-foreground">{t("sales.addShopFirst")}</p>
         </div>
+      ) : isImeiSearch ? (
+        <Card className="shadow-sm">
+          <CardHeader className="flex flex-row items-start justify-between gap-3">
+            <div className="min-w-0">
+              <CardTitle className="flex flex-wrap items-center gap-2 text-sm sm:text-base">
+                {t("sales.imeiHistoryResults")}
+                {!imeiLoading && !imeiError && (
+                  <Badge variant="secondary" className="rounded-md font-medium">
+                    {imeiSales.length} {t("sales.totalSales")}
+                  </Badge>
+                )}
+              </CardTitle>
+              <p className="mt-1 break-all font-mono text-xs font-semibold">{activeImei}</p>
+              <p className="text-xs text-muted-foreground">{t("sales.imeiHistoryAllDates")}</p>
+            </div>
+            <Button type="button" variant="ghost" size="sm" onClick={clearImeiSearch} className="shrink-0 gap-1.5">
+              <X className="h-4 w-4" /> {t("sales.imeiHistoryClear")}
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {imeiLoading ? (
+              <PageLoader label={t("sales.imeiHistoryLoading")} />
+            ) : imeiError ? null : renderSaleRows(imeiSales, false, t("sales.imeiHistoryEmpty"))}
+          </CardContent>
+        </Card>
       ) : salesLoading || shiftLoading ? (
         <PageLoader label={t("common.loading") || "Inapakia"} />
       ) : !activeShift ? (

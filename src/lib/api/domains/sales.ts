@@ -98,6 +98,7 @@ export function fromApiSale(raw: unknown): Sale {
     totalPrice: numberOr(row.totalPrice ?? row.totalAmount),
     paymentMethod: stringOr(row.paymentMethod, "Taslimu"),
     date: stringOr(row.date),
+    createdAt: optionalString(row.createdAt),
     shopId: refId(row.shopId),
     shopName: optionalString(row.shopName),
     branchId: optionalString(refId(row.branchId)),
@@ -152,6 +153,7 @@ function toSalePayload(data: Omit<Sale, "id">, status: "completed" | "draft"): R
       price: item.price,
       subtotal: item.subtotal,
       ...(item.imeiNumbers?.length ? { imeiNumbers: item.imeiNumbers } : {}),
+      ...(item.serialItemIds?.length ? { serialItemIds: item.serialItemIds } : {}),
     })),
   };
   if (data.branchId) payload.branchId = data.branchId;
@@ -194,6 +196,18 @@ export async function getSalesByDate(shopId: string, dateStr: string, branchId?:
   const query: Record<string, string | number> = {
     shop_id: shopId,
     date: dateStr,
+    page_size: MAX_PAGE_SIZE,
+  };
+  if (branchId) query.branch_id = branchId;
+  const rows = await fetchAll<unknown>(SALES_PATH, query);
+  return rows.map(fromApiSale);
+}
+
+export async function getSalesByImei(shopId: string, imei: string, branchId?: string): Promise<Sale[]> {
+  const query: Record<string, string | number> = {
+    shop_id: shopId,
+    imei: imei.trim(),
+    status: "completed",
     page_size: MAX_PAGE_SIZE,
   };
   if (branchId) query.branch_id = branchId;

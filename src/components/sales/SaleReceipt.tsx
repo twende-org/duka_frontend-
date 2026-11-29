@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { X, Printer, MessageCircle, Send, CheckCircle2, Sparkles, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatTZS } from "@/data/mockData";
 import { openWhatsApp, shareWhatsApp, buildReceiptMessage, buildOrderNotification } from "@/lib/whatsapp";
 import { useI18n } from "@/lib/i18n";
@@ -53,9 +53,10 @@ export default function SaleReceipt({ sale, shopName, open, onClose }: Props) {
   if (!sale) return null;
 
   const receiptNo = sale.id.slice(0, 8).toUpperCase();
-  const dateObj = new Date(sale.date);
+  const soldAt = sale.createdAt ? new Date(sale.createdAt) : null;
+  const dateObj = soldAt || new Date(`${sale.date}T12:00:00`);
   const formattedDate = dateObj.toLocaleDateString("sw-TZ", { day: "2-digit", month: "2-digit", year: "numeric" });
-  const formattedTime = new Date().toLocaleTimeString("sw-TZ", { hour: "2-digit", minute: "2-digit" });
+  const formattedTime = soldAt?.toLocaleTimeString("sw-TZ", { hour: "2-digit", minute: "2-digit" }) || "";
   const unitPrice = sale.quantity > 0 ? sale.totalPrice / sale.quantity : sale.totalPrice;
 
   // Older sales flattened the cart onto the sale row; newer ones carry lines.
@@ -113,9 +114,12 @@ export default function SaleReceipt({ sale, shopName, open, onClose }: Props) {
             <span className="flex items-center gap-1.5 text-[10px] sm:text-xs font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500 animate-pulse" /> Sale Confirmed
             </span>
-            <h3 className="text-base sm:text-lg font-black text-foreground flex items-center gap-2">
-              <Receipt className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-primary" /> Receipt Invoice
-            </h3>
+            <DialogTitle className="text-base sm:text-lg font-black text-foreground flex items-center gap-2">
+              <Receipt className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-primary" /> {t("sales.receipt")}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              {t("sales.receiptDetails")}
+            </DialogDescription>
           </div>
           
           {/* Custom Close Button */}
@@ -155,7 +159,7 @@ export default function SaleReceipt({ sale, shopName, open, onClose }: Props) {
               <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: "9px" }}>
                   <span style={{ color: "#666" }}>Tarehe:</span>
-                  <span style={{ fontWeight: 600 }}>{formattedDate} {formattedTime}</span>
+                  <span style={{ fontWeight: 600 }}>{formattedDate}{formattedTime ? ` ${formattedTime}` : ""}</span>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: "9px" }}>
                   <span style={{ color: "#666" }}>Nambari:</span>

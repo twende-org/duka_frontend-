@@ -9,108 +9,117 @@ import { ProfessionalImage } from "@/components/common/ProfessionalImage";
 import { BarcodeScanner } from "@/components/common/BarcodeScanner";
 import { cn } from "@/lib/utils";
 import { useProductSerials } from "@/hooks/useSerialItems";
+import { serialCodes, serialImeis } from "@/lib/serials";
 import type { Product, ProductSerial } from "@/types";
 import { useI18n } from "@/lib/i18n";
+
+export interface ImeiSelection {
+  serialItemIds: string[];
+  imeiNumbers: string[];
+}
 
 interface Props {
   product: Product;
   required: number;
-  /** IMEIs already attached to the cart line; the picker opens with them ticked. */
-  selected: string[];
+  selectedIds: string[];
+  selectedImeis: string[];
   open: boolean;
   onClose: () => void;
-  onConfirm: (imeis: string[]) => void;
+  onConfirm: (selection: ImeiSelection) => void;
 }
 
-/** The code a unit is sold and printed under: its IMEI, or the serial when no IMEI was recorded. */
-const unitCode = (s: ProductSerial) => s.imeiNumber || s.serialNumber;
+const displayCodes = (serial: ProductSerial) =>
+  serialImeis(serial).length > 0 ? serialImeis(serial) : [serial.serialNumber];
 
-/**
- * The checkout step for IMEI-tracked products: the cashier scans a box barcode
- * or taps the exact devices leaving the counter. Only units the shop actually
- * holds are listed, so a double-sold device is caught before the backend does.
- */
-export default function ImeiPickerDialog({ product, required, selected, open, onClose, onConfirm }: Props) {
+const selectionFor = (units: ProductSerial[]): ImeiSelection => ({
+  serialItemIds: units.map((unit) => unit.id),
+  imeiNumbers: [...new Set(units.flatMap((unit) => displayCodes(unit)))],
+});
+
+export default function ImeiPickerDialog({
+  product, required, selectedIds, selectedImeis, open, onClose, onConfirm,
+}: Props) {
   const { t } = useI18n();
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<ProductSerial[]>([]);
   const [search, setSearch] = useState("");
   const [scanning, setScanning] = useState(false);
   const [unknownScan, setUnknownScan] = useState<string | null>(null);
   const [scanNonce, setScanNonce] = useState(0);
-  /** The device the last scan ticked, so the cashier can see it land in the list. */
   const [lastScanned, setLastScanned] = useState<string | null>(null);
   const scannedRowRef = useRef<HTMLButtonElement | null>(null);
   const autoConfirmTimer = useRef<number | undefined>(undefined);
+  const initializedRef = useRef(false);
 
   const { data: serials = [], isLoading } = useProductSerials(open ? product.id : null, "in_stock");
 
   useEffect(() => {
-    if (open) {
-      setPicked(selected);
-      setSearch("");
-      setUnknownScan(null);
-      setLastScanned(null);
-      window.clearTimeout(autoConfirmTimer.current);
+    if (!open) {
+      initializedRef.current = false;
+      return;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+    if (isLoading || initializedRef.current) return;
+    const ids = new Set(selectedIds);
+    const codes = new Set(selectedImeis);
+    setPicked(serials.filter((serial) =>
+      ids.has(serial.id) || serialCodes(serial).some((code) => codes.has(code))
+    ));
+    setSearch("");
+    setUnknownScan(null);
+    setLastScanned(null);
+    window.clearTimeout(autoConfirmTimer.current);
+    initializedRef.current = true;
+  }, [open, isLoading, serials, selectedIds, selectedImeis]);
 
   useEffect(() => () => window.clearTimeout(autoConfirmTimer.current), []);
 
-  /**
-   * Every code that identifies a shelf unit, mapped to the one we keep on the
-   * sale line. A box carries both an IMEI and a serial, and the backend accepts
-   * either, so scanning the serial must tick the same row as scanning the IMEI.
-   */
   const shelf = useMemo(() => {
-    const byCode = new Map<string, string>();
+    const byCode = new Map<string, ProductSerial>();
     for (const unit of serials) {
-      const canonical = unitCode(unit);
-      for (const code of [unit.imeiNumber, unit.serialNumber]) {
-        if (code) byCode.set(code.trim().toLowerCase(), canonical);
+      for (const code of serialCodes(unit)) {
+        byCode.set(code.trim().toLowerCase(), unit);
       }
     }
     return byCode;
   }, [serials]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return serials;
-    return serials.filter((s) =>
-      [s.imeiNumber, s.serialNumber].some((code) => code.toLowerCase().includes(q))
+    const query = search.trim().toLowerCase();
+    if (!query) return serials;
+    return serials.filter((serial) =>
+      serialCodes(serial).some((code) => code.toLowerCase().includes(query))
     );
   }, [serials, search]);
 
-  const toggle = (imei: string) => {
+  const toggle = (serial: ProductSerial) => {
     window.clearTimeout(autoConfirmTimer.current);
     setUnknownScan(null);
     setPicked((current) =>
-      current.includes(imei) ? current.filter((v) => v !== imei) : [...current, imei]
+      current.some((unit) => unit.id === serial.id)
+        ? current.filter((unit) => unit.id !== serial.id)
+        : [...current, serial]
     );
   };
 
   const handleScan = (payload: string) => {
     const scanned = payload.trim();
-    setScanNonce((n) => n + 1);
+    setScanNonce((nonce) => nonce + 1);
     if (!scanned) return;
 
-    const code = shelf.get(scanned.toLowerCase());
-    if (!code) {
+    const serial = shelf.get(scanned.toLowerCase());
+    if (!serial) {
       setUnknownScan(scanned);
       return;
     }
 
-    const next = picked.includes(code) ? picked : [...picked, code];
+    const next = picked.some((unit) => unit.id === serial.id) ? picked : [...picked, serial];
     setPicked(next);
     setUnknownScan(null);
-    // A leftover filter hides the row that was just ticked, so the scan looks dead.
     setSearch("");
-    setLastScanned(code);
+    setLastScanned(serial.id);
 
-    // The last box of the line closes the picker on its own: nothing left to confirm.
     if (required > 0 && next.length === required) {
       setScanning(false);
-      autoConfirmTimer.current = window.setTimeout(() => onConfirm(next), 420);
+      autoConfirmTimer.current = window.setTimeout(() => onConfirm(selectionFor(next)), 420);
     }
   };
 
@@ -121,7 +130,7 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
   const complete = picked.length === required;
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+    <Dialog open={open} onOpenChange={(value) => { if (!value) onClose(); }}>
       <DialogContent className="h-[100dvh] max-h-[100dvh] w-[100vw] max-w-[100vw] overflow-hidden rounded-none bg-background p-0 grid-rows-[auto_minmax(0,1fr)_auto] sm:h-[92vh] sm:max-h-[92vh] sm:w-[520px] sm:max-w-[95vw] sm:rounded-3xl [&>button]:hidden">
         <DialogHeader className="border-b border-border/40 p-4 pr-2 sm:p-5">
           <div className="flex items-start justify-between gap-2">
@@ -148,7 +157,7 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(event) => setSearch(event.target.value)}
                 placeholder={t("serials.searchPlaceholder")}
                 className="h-10 rounded-xl bg-muted/50 pl-9 font-mono text-sm"
               />
@@ -158,6 +167,7 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
               size="icon"
               className="h-10 w-10 shrink-0 rounded-xl"
               onClick={() => setScanning(true)}
+              disabled={isLoading}
               aria-label={t("serials.scan")}
             >
               <ScanLine className="h-4 w-4" />
@@ -185,15 +195,15 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
           ) : (
             <div className="mt-3 space-y-1.5">
               {filtered.map((serial) => {
-                const code = unitCode(serial);
-                const isPicked = picked.includes(code);
-                const isScanned = lastScanned === code;
+                const isPicked = picked.some((unit) => unit.id === serial.id);
+                const isScanned = lastScanned === serial.id;
+                const codes = displayCodes(serial);
                 return (
                   <button
                     key={serial.id}
                     ref={isScanned ? scannedRowRef : undefined}
                     type="button"
-                    onClick={() => toggle(code)}
+                    onClick={() => toggle(serial)}
                     className={cn(
                       "flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all active:scale-[0.99]",
                       isPicked
@@ -203,7 +213,9 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
                     )}
                   >
                     <Hash className={cn("h-3.5 w-3.5 shrink-0", isPicked ? "text-primary" : "text-muted-foreground")} />
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold">{code}</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold" title={codes.join(" / ")}>
+                      {codes.join(" / ")}
+                    </span>
                     <span
                       className={cn(
                         "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
@@ -238,7 +250,7 @@ export default function ImeiPickerDialog({ product, required, selected, open, on
               type="button"
               className="h-12 flex-1 rounded-xl text-sm font-black tracking-wide"
               disabled={!complete}
-              onClick={() => onConfirm(picked)}
+              onClick={() => onConfirm(selectionFor(picked))}
             >
               {t("sales.imeiPickUse")
                 .replace("{n}", String(picked.length))
