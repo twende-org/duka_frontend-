@@ -33,8 +33,9 @@ lerna-debug.log*
 *.sw?
 
 # Test / coverage output
-# The test suite stays in the app monorepo; this deploy repo ships without it.
-src/tests/
+# Keep the Vitest setup file; other local test helpers stay out of the deploy repo.
+src/tests/*
+!src/tests/setup.ts
 coverage/
 scripts/coverage/
 playwright-report/
