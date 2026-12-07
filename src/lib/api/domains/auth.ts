@@ -52,8 +52,12 @@ export function toUserRole(raw: unknown): UserRole {
   };
 }
 
-export function toUserProfile(raw: unknown): UserProfile {
-  const record = asRecord(raw);
+/** The verticals a curator is assigned; anything else the server sends is dropped. */
+function toSectionList(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.map(String) : [];
+}
+
+export function toUserProfile(raw: unknown): UserProfile {  const record = asRecord(raw);
   const capabilities = asRecord(record.capabilities);
   const defaultWorkspace = pickString(record, "defaultWorkspace", "default_workspace");
   // Django answers ``null`` (not ``{}``) when the user never applied, and the
@@ -87,9 +91,7 @@ export function toUserProfile(raw: unknown): UserProfile {
     // they arrive: `false` means "cannot open the catalogue tab", not "unknown".
     isCatalogCurator: Boolean(record.isCatalogCurator ?? record.is_catalog_curator),
     isCatalogLead: Boolean(record.isCatalogLead ?? record.is_catalog_lead),
-    catalogSections: Array.isArray(record.catalogSections ?? record.catalog_sections)
-      ? (record.catalogSections ?? record.catalog_sections).map(String)
-      : [],
+    catalogSections: toSectionList(record.catalogSections ?? record.catalog_sections),
     curatorUntil: pickString(record, "curatorUntil", "curator_until") || undefined,
   };
 }

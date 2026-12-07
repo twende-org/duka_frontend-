@@ -1,0 +1,837 @@
+/**
+ * The catalogue curation tab: where a typing team files products, and where a
+ * lead turns them on.
+ *
+ * Two things shape this screen more than any other in the panel. Nothing here is
+ * live the moment it is saved — a filed row sits pending and every merchant stays
+ * untouched until a lead publishes it, so the status chip and the publish button
+ * are the interface, not decoration. And the person typing cannot approve their
+ * own typing, so a lead's own submission shows the reason it is disabled instead
+ * of a button that fails.
+ *
+ * The picker's rules stay the server's: this page never lists a vertical the
+ * account was not granted, and the category control only offers words a lead has
+ * listed — a typed word would become a real shelf in every shop that taps it in.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Pencil,
+  Plus, Search, Trash2, X,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Loader } from "@/components/common/Loader";
+import { Pill } from "@/components/catalog/Pill";
+import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { useAppSelector } from "@/store/hooks";
+import { cn, toSafeDate } from "@/lib/utils";
+import { ApiError } from "@/lib/api/errors";
+import { toast } from "sonner";
+import {
+  addCatalogWord,
+  createCatalogRow,
+  fetchCatalogEdits,
+  fetchCatalogRows,
+  fetchCatalogSections,
+  fetchCatalogWords,
+  publishCatalogRow,
+  rejectCatalogRow,
+  restoreCatalogRow,
+  retireCatalogRow,
+  updateCatalogRow,
+  CATALOG_TABLE_PAGE_SIZE,
+  type CatalogEditEntry,
+  type CatalogReview,
+  type CatalogRow,
+  type CatalogRowDraft,
+  type CatalogSectionStat,
+  type CatalogWord,
+} from "@/lib/api/domains/catalogCurator";
+
+const PAGE_SIZE = CATALOG_TABLE_PAGE_SIZE;
+
+/** The translator's function: keys are checked at compile time, values are not interpolated. */
+type TFunction = (key: TranslationKey) => string;
+
+/** Text plus colour, never colour alone: the queue is read on a phone in daylight. */
+const statusConfig: Record<CatalogReview, { key: TranslationKey; className: string }> = {
+  pending: { key: "admin.catalogPending", className: "bg-warning/10 text-warning border border-warning/30" },
+  approved: { key: "admin.catalogApproved", className: "bg-success/10 text-success border border-success/30" },
+  rejected: { key: "admin.catalogRejected", className: "bg-muted text-muted-foreground border border-border/60" },
+};
+
+const REVIEW_FILTERS = ["", "pending", "approved", "rejected"] as const;
+
+const reviewFilterKeys: Record<(typeof REVIEW_FILTERS)[number], TranslationKey> = {
+  "": "admin.catalogAll",
+  pending: "admin.catalogPending",
+  approved: "admin.catalogApproved",
+  rejected: "admin.catalogRejected",
+};
+
+const editActionKeys: Record<CatalogEditEntry["action"], TranslationKey> = {
+  created: "admin.catalogEditCreated",
+  edited: "admin.catalogEditEdited",
+  published: "admin.catalogEditPublished",
+  rejected: "admin.catalogEditRejected",
+  retired: "admin.catalogEditRetired",
+  restored: "admin.catalogEditRestored",
+};
+
+/** Fields the audit trail compares, in the order a reviewer reads them. */
+const DIFF_FIELDS = ["name", "brand", "category_name", "is_active", "review_status"] as const;
+
+const emptyDraft = (): CatalogRowDraft => ({
+  name: "", brand: "", category: "", barcode: "", imageUrl: "", defaultWarranty: "",
+  requiresImei: false,
+});
+
+function fieldErrorsOf(error: unknown): Record<string, string> {
+  const data = error instanceof ApiError ? error.data : null;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  const out: Record<string, string> = {};
+  for (const [field, value] of Object.entries(data as Record<string, unknown>)) {
+    if (field === "detail" || field === "non_field_errors") continue;
+    const message = Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
+    if (message) out[field] = message;
+  }
+  return out;
+}
+
+function formatDate(value?: string): string {
+  if (!value) return "—";
+  const date = toSafeDate(value);
+  return date ? date.toLocaleDateString() : "—";
+}
+
+export default function AdminCatalog() {
+  const { t } = useI18n();
+  const me = useAppSelector((state) => state.auth.user);
+  const isLead = Boolean(me?.isCatalogLead || me?.isStaff);
+
+  const [sections, setSections] = useState<CatalogSectionStat[]>([]);
+  const [sectionKey, setSectionKey] = useState("");
+  const [words, setWords] = useState<CatalogWord[]>([]);
+  const [rows, setRows] = useState<CatalogRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [review, setReview] = useState<(typeof REVIEW_FILTERS)[number]>("");
+  const [mineOnly, setMineOnly] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+
+  const [loading, setLoading] = useState(true);
+  // Until the vertical list resolves we do not know which section to read, so the
+  // first request would fetch rows the curator may not own and flash them.
+  const [sectionsReady, setSectionsReady] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [busyId, setBusyId] = useState("");
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<CatalogRow | null>(null);
+  const [draft, setDraft] = useState<CatalogRowDraft>(emptyDraft);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [wordForm, setWordForm] = useState<{ name: string; nameSw: string } | null>(null);
+
+  const [audit, setAudit] = useState<{ rowId: string; entries: CatalogEditEntry[] } | null>(null);
+  // Which row a dialog was opened from, so focus can go back to it on close.
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+  // A stale response must not overwrite a newer one while a filter is being changed.
+  const requestSeq = useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchText.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchText]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCatalogSections()
+      .then((list) => {
+        if (cancelled) return;
+        setSections(list);
+        setSectionKey((current) => current || list.find((s) => s.canWrite)?.key || list[0]?.key || "");
+      })
+      .catch((error) => !cancelled && setLoadError(error instanceof Error ? error.message : String(error)))
+      .finally(() => { if (!cancelled) setSectionsReady(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const loadWords = useCallback((key: string) => {
+    if (!key) { setWords([]); return; }
+    fetchCatalogWords(key).then(setWords).catch(() => setWords([]));
+  }, []);
+
+  useEffect(() => { loadWords(sectionKey); }, [sectionKey, loadWords]);
+
+  const loadRows = useCallback(async () => {
+    if (!sectionsReady) return;
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const page1 = await fetchCatalogRows({
+        section: sectionKey || undefined,
+        review: review || undefined,
+        mine: mineOnly || undefined,
+        search: search || undefined,
+        page,
+        pageSize: PAGE_SIZE,
+      });
+      if (seq !== requestSeq.current) return;
+      setRows(page1.rows);
+      setTotal(page1.total);
+    } catch (error) {
+      if (seq !== requestSeq.current) return;
+      setLoadError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
+  }, [sectionsReady, sectionKey, review, mineOnly, search, page]);
+
+  useEffect(() => { loadRows(); }, [loadRows]);
+
+  useEffect(() => { setPage(1); }, [sectionKey, review, mineOnly, search]);
+
+  const section = sections.find((item) => item.key === sectionKey) || null;
+  const canWrite = Boolean(section?.canWrite);
+  const showSwitch = sections.length > 1;
+  const hasWork = sectionsReady && sections.length > 0;
+
+  function replaceRow(row: CatalogRow) {
+    setRows((prev) => prev.map((item) => (item.id === row.id ? row : item)));
+  }
+
+  function removeRow(id: string) {
+    setRows((prev) => prev.filter((item) => item.id !== id));
+  }
+
+  /**
+   * Rows and section counts always move together: a published row leaves the
+   * pending badge behind, so refreshing one without the other shows a stale rail.
+   */
+  function reload() {
+    loadRows();
+    fetchCatalogSections().then(setSections).catch(() => undefined);
+  }
+
+  async function runOnRow(id: string, action: () => Promise<CatalogRow | void>, done: () => void) {
+    setBusyId(id);
+    try {
+      const result = await action();
+      if (result) replaceRow(result);
+      done();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  function handlePublish(row: CatalogRow) {
+    runOnRow(row.id, () => publishCatalogRow(row.id), () => {
+      toast.success(`${row.name} — ${t("admin.catalogPublishedToast")}`);
+      reload();
+    });
+  }
+
+  function handleReject(row: CatalogRow) {
+    runOnRow(row.id, () => rejectCatalogRow(row.id), () => {
+      toast.success(t("admin.catalogRejectedToast"));
+      reload();
+    });
+  }
+
+  // Retiring is the only removal a curator gets, and the row is kept on the
+  // server for a week — so the toast carries the undo instead of a confirm dialog.
+  function handleRetire(row: CatalogRow) {
+    runOnRow(row.id, async () => {
+      await retireCatalogRow(row.id);
+      removeRow(row.id);
+    }, () => {
+      toast.success(t("admin.catalogRetiredToast"), {
+        duration: 8000,
+        action: {
+          label: t("admin.catalogRestore"),
+          onClick: () => runOnRow(row.id, () => restoreCatalogRow(row.id), reload),
+        },
+      });
+    });
+  }
+
+  function handleRestore(row: CatalogRow) {
+    runOnRow(row.id, () => restoreCatalogRow(row.id), () => {
+      toast.success(t("admin.catalogRestoredToast"));
+      reload();
+    });
+  }
+
+  function openCreate(trigger: HTMLElement | null) {
+    lastTriggerRef.current = trigger;
+    setEditing(null);
+    setDraft(emptyDraft());
+    setErrors({});
+    setWordForm(null);
+    setDialogOpen(true);
+  }
+
+  function openEdit(row: CatalogRow, trigger: HTMLElement | null) {
+    lastTriggerRef.current = trigger;
+    setEditing(row);
+    setDraft({
+      name: row.name, brand: row.brand, category: row.categoryId, barcode: row.barcode || "",
+      imageUrl: row.imageUrl || "", defaultWarranty: row.defaultWarranty || "",
+      requiresImei: row.requiresImei, attributes: row.attributes,
+    });
+    setErrors({});
+    setWordForm(null);
+    setDialogOpen(true);
+  }
+
+  function closeDialog() {
+    setDialogOpen(false);
+    const target = lastTriggerRef.current;
+    if (target && document.contains(target)) target.focus();
+  }
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setErrors({});
+    const payload: CatalogRowDraft = { ...draft, name: draft.name.trim(), brand: draft.brand.trim() };
+    try {
+      if (editing) {
+        // The word pick is only sent when it changed: an unchanged `category` would
+        // re-derive the vertical from a stale id instead of leaving the row where it is.
+        const changes: Partial<CatalogRowDraft> = { ...payload };
+        if (editing.categoryId && editing.categoryId === payload.category) delete changes.category;
+        await updateCatalogRow(editing.id, changes);
+        toast.success(t("admin.catalogSavedToast"));
+      } else {
+        await createCatalogRow(payload);
+        toast.success(t("admin.catalogFiledToast"));
+      }
+      closeDialog();
+      reload();
+    } catch (error) {
+      const map = fieldErrorsOf(error);
+      setErrors(map);
+      if (!Object.keys(map).length) toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAddWord() {
+    if (!wordForm?.name.trim() || !sectionKey) return;
+    try {
+      const word = await addCatalogWord({
+        section: sectionKey, name: wordForm.name.trim(), nameSw: wordForm.nameSw.trim(),
+      });
+      setWords((prev) => [...prev, word].sort((a, b) => a.name.localeCompare(b.name)));
+      setDraft((prev) => ({ ...prev, category: word.id }));
+      setWordForm(null);
+      toast.success(`${t("admin.catalogWordAddedToast")}: ${word.label}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function toggleAudit(row: CatalogRow) {
+    if (audit?.rowId === row.id) { setAudit(null); return; }
+    setBusyId(row.id);
+    try {
+      setAudit({ rowId: row.id, entries: await fetchCatalogEdits({ row: row.id, days: 90 }) });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  const groupedWords = sectionKey ? words : [];
+  const pendingCount = section?.pending ?? 0;
+  const from = rows.length ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const to = (page - 1) * PAGE_SIZE + rows.length;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <div className="space-y-5">
+      <div className="page-header flex items-start justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="page-title flex items-center gap-2">
+            <BookOpen className="h-6 w-6 text-primary" />
+            {t("admin.catalogTitle")}
+          </h1>
+          <p className="page-description">{t("admin.catalogDesc")}</p>
+        </div>
+        {canWrite && (
+          <Button
+            className="gap-2"
+            onClick={(event) => openCreate(event.currentTarget)}
+          >
+            <Plus className="h-4 w-4" />
+            {t("admin.catalogAdd")}
+          </Button>
+        )}
+      </div>
+
+      {sectionsReady && !sections.length && !loadError && (
+        <div className="stat-card text-center py-10">
+          <p className="font-medium mb-1">{t("admin.catalogNoSections")}</p>
+          <p className="text-sm text-muted-foreground">{t("admin.catalogNoSectionsDesc")}</p>
+        </div>
+      )}
+
+      {showSwitch && (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {sections.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setSectionKey(item.key)}
+              className={cn(
+                "shrink-0 whitespace-nowrap rounded-md border px-3 py-2 text-left transition-colors",
+                item.key === sectionKey
+                  ? "border-primary bg-primary/10"
+                  : "border-border/60 hover:border-primary/40"
+              )}
+            >
+              <span className="block text-xs font-bold">{item.nameSw || item.name}</span>
+              <span className="block text-[10px] text-muted-foreground">
+                {item.live} {t("admin.catalogLiveCount")}
+                {item.pending > 0 && ` · ${item.pending} ${t("admin.catalogPendingCount")}`}
+                {!item.canWrite && ` · ${t("admin.catalogReadOnly")}`}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {hasWork && !showSwitch && section && (
+        <p className="text-xs text-muted-foreground">
+          {section.nameSw || section.name}
+          {" · "}{section.live} {t("admin.catalogLiveCount")}
+          {section.pending > 0 && ` · ${section.pending} ${t("admin.catalogPendingCount")}`}
+          {!section.canWrite && ` · ${t("admin.catalogReadOnly")}`}
+        </p>
+      )}
+
+      {loadError && (
+        <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {loadError}
+        </div>
+      )}
+
+      {hasWork && (
+      <div className="flex flex-wrap items-center gap-2">
+        {isLead && pendingCount > 0 && review !== "pending" && (
+          <button
+            type="button"
+            onClick={() => setReview("pending")}
+            className="rounded-md bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning hover:bg-warning/20"
+          >
+            {pendingCount} {t("admin.catalogQueueTail")}
+          </button>
+        )}
+        {REVIEW_FILTERS.map((value) => (
+          <Pill key={value || "all"} active={review === value} onClick={() => setReview(review === value ? "" : value)}>
+            {t(reviewFilterKeys[value])}
+          </Pill>
+        ))}
+        <Pill active={mineOnly} onClick={() => setMineOnly((prev) => !prev)}>
+          {t("admin.catalogMine")}
+        </Pill>
+        <div className="relative ml-auto w-full sm:w-64">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder={t("admin.catalogSearch")}
+            className="pl-9"
+            aria-label={t("admin.catalogSearch")}
+          />
+        </div>
+      </div>
+      )}
+
+      {hasWork && (
+      <div className="stat-card overflow-x-auto">
+        {loading ? (
+          <div className="flex justify-center py-12"><Loader size={14} /></div>
+        ) : !rows.length ? (
+          <div className="py-10 text-center">
+            <p className="font-medium">{t("admin.catalogEmpty")}</p>
+            <p className="text-sm text-muted-foreground mt-1">
+              {canWrite ? t("admin.catalogEmptyCanWrite") : t("admin.catalogEmptyReadOnly")}
+            </p>
+          </div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b text-left text-muted-foreground">
+                <th scope="col" className="pb-3 font-medium">{t("admin.catalogColProduct")}</th>
+                <th scope="col" className="pb-3 font-medium hidden sm:table-cell">{t("admin.catalogColCategory")}</th>
+                <th scope="col" className="pb-3 font-medium">{t("admin.catalogColStatus")}</th>
+                <th scope="col" className="pb-3 font-medium hidden lg:table-cell">{t("admin.catalogColFiledBy")}</th>
+                <th scope="col" className="pb-3 font-medium text-right">{t("admin.catalogColActions")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const status = statusConfig[row.reviewStatus] || statusConfig.pending;
+                // The account id is what the server compares; the address is only a
+                // fallback for rows stamped before it was recorded.
+                const ownRow = row.submittedBy
+                  ? row.submittedBy === me?.id
+                  : Boolean(me?.email) && row.submittedByEmail === me?.email;
+                // Rows filed before the queue existed carry no submitter and stay
+                // editable by anyone in the vertical, exactly as the API treats them.
+                const foreign = Boolean(row.submittedBy) && row.submittedBy !== me?.id;
+                const canPublish = isLead && row.reviewStatus !== "approved" && !ownRow;
+                const label = row.categorySw ? `${row.categorySw} (${row.categoryName})` : row.categoryName;
+                return (
+                  <RowWithAudit
+                    key={row.id}
+                    row={row}
+                    busy={busyId === row.id}
+                    canWrite={canWrite}
+                    isLead={isLead}
+                    audit={audit?.rowId === row.id ? audit.entries : null}
+                    status={status}
+                    label={label}
+                    canPublish={canPublish}
+                    ownRow={ownRow}
+                    foreign={foreign}
+                    t={t}
+                    onEdit={(trigger) => openEdit(row, trigger)}
+                    onRetire={() => handleRetire(row)}
+                    onPublish={() => handlePublish(row)}
+                    onReject={() => handleReject(row)}
+                    onRestore={() => handleRestore(row)}
+                    onAudit={() => toggleAudit(row)}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+      )}
+
+      {hasWork && rows.length > 0 && (
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>{t("admin.catalogShowing")} {from}–{to} / {total}</span>
+          <div className="flex items-center gap-1">
+            <Button variant="outline" size="icon" className="h-9 w-9" disabled={page <= 1}
+              onClick={() => setPage((prev) => Math.max(1, prev - 1))} aria-label={t("admin.catalogPrev")}>
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <span className="px-2">{page} / {pages}</span>
+            <Button variant="outline" size="icon" className="h-9 w-9" disabled={page >= pages}
+              onClick={() => setPage((prev) => prev + 1)} aria-label={t("admin.catalogNext")}>
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}>
+        <DialogContent className="max-w-lg w-[calc(100vw-1.5rem)] sm:w-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {editing ? t("admin.catalogFormEditTitle") : t("admin.catalogFormTitle")}
+            </DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-4 mt-1">
+            <div>
+              <Label htmlFor="catalog-name" className="mb-1.5 block">{t("admin.catalogFieldName")}</Label>
+              <Input id="catalog-name" value={draft.name} autoFocus
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                placeholder={t("admin.catalogFieldNamePlaceholder")} required />
+              <FormError text={errors.name} />
+            </div>
+
+            <div>
+              <Label htmlFor="catalog-brand" className="mb-1.5 block">{t("admin.catalogFieldBrand")}</Label>
+              <Input id="catalog-brand" value={draft.brand}
+                onChange={(event) => setDraft({ ...draft, brand: event.target.value })}
+                placeholder={t("admin.catalogFieldBrandPlaceholder")} />
+              <FormError text={errors.brand} />
+            </div>
+
+            <div>
+              <Label htmlFor="catalog-category" className="mb-1.5 block">{t("admin.catalogFieldCategory")}</Label>
+              <Select value={draft.category} onValueChange={(value) => setDraft({ ...draft, category: value })}>
+                <SelectTrigger id="catalog-category">
+                  <SelectValue placeholder={t("admin.catalogFieldCategoryPlaceholder")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectLabel>{section?.nameSw || section?.name || t("admin.catalogAll")}</SelectLabel>
+                    {groupedWords.map((word) => (
+                      <SelectItem key={word.id} value={word.id}>
+                        {word.label}
+                        {word.rows > 0 && <span className="ml-1 text-muted-foreground">({word.rows})</span>}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <FormError text={errors.category} />
+              {!wordForm && isLead && (
+                <button type="button" onClick={() => setWordForm({ name: "", nameSw: "" })}
+                  className="mt-1.5 text-xs font-medium text-primary hover:underline">
+                  + {t("admin.catalogAddWord")}
+                </button>
+              )}
+              {wordForm && (
+                <div className="mt-2 space-y-2 rounded-md border border-border/60 p-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Input aria-label={t("admin.catalogAddWordEn")} placeholder={t("admin.catalogAddWordEn")}
+                      value={wordForm.name}
+                      onChange={(event) => setWordForm({ ...wordForm, name: event.target.value })} />
+                    <Input aria-label={t("admin.catalogAddWordSw")} placeholder={t("admin.catalogAddWordSw")}
+                      value={wordForm.nameSw}
+                      onChange={(event) => setWordForm({ ...wordForm, nameSw: event.target.value })} />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button type="button" size="sm" onClick={handleAddWord} disabled={!wordForm.name.trim()}>
+                      {t("admin.catalogAddWordSave")}
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setWordForm(null)}>
+                      {t("admin.catalogCancel")}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="catalog-barcode" className="mb-1.5 block">{t("admin.catalogFieldBarcode")}</Label>
+                <Input id="catalog-barcode" inputMode="numeric" value={draft.barcode || ""}
+                  onChange={(event) => setDraft({ ...draft, barcode: event.target.value })}
+                  placeholder="6001234567899" />
+                <FormError text={errors.barcode} />
+              </div>
+              <div>
+                <Label htmlFor="catalog-warranty" className="mb-1.5 block">{t("admin.catalogFieldWarranty")}</Label>
+                <Input id="catalog-warranty" value={draft.defaultWarranty || ""}
+                  onChange={(event) => setDraft({ ...draft, defaultWarranty: event.target.value })}
+                  placeholder={t("admin.catalogFieldWarrantyPlaceholder")} />
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="catalog-image" className="mb-1.5 block">{t("admin.catalogFieldImage")}</Label>
+              <Input id="catalog-image" value={draft.imageUrl || ""}
+                onChange={(event) => setDraft({ ...draft, imageUrl: event.target.value })}
+                placeholder="https://…" />
+              <FormError text={errors.imageUrl} />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5">
+              <Label htmlFor="catalog-imei" className="cursor-pointer text-sm">
+                {t("admin.catalogFieldImei")}
+                <span className="block text-xs font-normal text-muted-foreground">
+                  {t("admin.catalogFieldImeiHint")}
+                </span>
+              </Label>
+              <Switch id="catalog-imei" checked={draft.requiresImei}
+                onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
+            </div>
+
+            <p className="text-xs text-muted-foreground">{t("admin.catalogFormFootnote")}</p>
+
+            <div className="flex gap-2">
+              <Button type="submit" className="flex-1" disabled={saving || !draft.name.trim() || !draft.category}>
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+                {editing ? t("admin.catalogSave") : t("admin.catalogFile")}
+              </Button>
+              <Button type="button" variant="ghost" onClick={closeDialog}>
+                {t("admin.catalogCancel")}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function FormError({ text }: { text?: string }) {
+  if (!text) return null;
+  return <p className="mt-1 text-xs text-destructive">{text}</p>;
+}
+
+function StatusChip({ status, t }: { status: { key: TranslationKey; className: string }; t: TFunction }) {
+  return (
+    <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium", status.className)}>
+      {t(status.key)}
+    </span>
+  );
+}
+
+const FIELD_LABEL_KEYS: Record<(typeof DIFF_FIELDS)[number], TranslationKey> = {
+  name: "admin.catalogFieldLabelName",
+  brand: "admin.catalogFieldLabelBrand",
+  category_name: "admin.catalogFieldLabelCategory",
+  is_active: "admin.catalogFieldLabelActive",
+  review_status: "admin.catalogFieldLabelStatus",
+};
+
+function diffOf(entry: CatalogEditEntry, t: TFunction): string[] {
+  const out: string[] = [];
+  for (const field of DIFF_FIELDS) {
+    const before = entry.before?.[field];
+    const after = entry.after?.[field];
+    if (before === undefined || after === undefined || String(before) === String(after)) continue;
+    const shown = (value: unknown) => (value === "" || value == null ? "—" : String(value));
+    out.push(`${t(FIELD_LABEL_KEYS[field])}: ${shown(before)} → ${shown(after)}`);
+  }
+  return out;
+}
+
+function RowWithAudit(props: {
+  row: CatalogRow;
+  busy: boolean;
+  canWrite: boolean;
+  isLead: boolean;
+  canPublish: boolean;
+  ownRow: boolean;
+  /** Filed by someone else in this vertical: readable, not writable. */
+  foreign: boolean;
+  label: string;
+  status: { key: TranslationKey; className: string };
+  audit: CatalogEditEntry[] | null;
+  t: TFunction;
+  onEdit: (trigger: HTMLElement | null) => void;
+  onRetire: () => void;
+  onPublish: () => void;
+  onReject: () => void;
+  onRestore: () => void;
+  onAudit: () => void;
+}) {
+  const { row, busy, canWrite, isLead, canPublish, ownRow, foreign, label, status, audit, t } = props;
+  const isOff = !row.isActive;
+  const isPending = row.reviewStatus === "pending";
+  // Same rule the API applies: a typist edits their own rows, and a teammate's row
+  // is offered as read-only rather than as a button that will refuse.
+  const mayEdit = canWrite && !foreign;
+
+  return (
+    <>
+      <tr className={cn("border-b last:border-0", isOff && "bg-muted/20")}>
+        <td className="py-2.5 pr-2">
+          <p className="font-medium leading-tight">{row.name}</p>
+          <p className="text-xs text-muted-foreground">
+            {row.brand || "—"}
+            {row.barcode && <span className="ml-2 font-mono">{row.barcode}</span>}
+          </p>
+          {foreign && (
+            <p className="mt-0.5 text-[10px] text-muted-foreground lg:hidden">
+              {t("admin.catalogTeammateRow")}
+            </p>
+          )}
+        </td>
+        <td className="py-2.5 pr-2 hidden sm:table-cell text-muted-foreground">{label || "—"}</td>
+        <td className="py-2.5 pr-2">
+          <StatusChip status={status} t={t} />
+          {isOff && (
+            <p className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+              {t(isPending ? "admin.catalogNotLiveYet" : "admin.catalogSwitchedOff")}
+            </p>
+          )}
+        </td>
+        <td className="py-2.5 pr-2 hidden lg:table-cell text-xs text-muted-foreground">
+          <p className="truncate">{row.submittedByEmail || "—"}</p>
+          <p>{formatDate(row.publishedAt || row.submittedAt)}</p>
+        </td>
+        <td className="py-2.5">
+          <div className="flex items-center justify-end gap-1">
+            {busy && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+            {isLead && (
+              <Button variant="ghost" size="icon" className="h-11 w-11"
+                onClick={(event) => { event.currentTarget.blur(); props.onAudit(); }}
+                aria-label={t("admin.catalogAudit")} title={t("admin.catalogAudit")}>
+                <ChevronDown className={cn("h-4 w-4 transition-transform", audit && "rotate-180")} />
+              </Button>
+            )}
+            {mayEdit && (
+              <Button variant="ghost" size="icon" className="h-11 w-11"
+                onClick={(event) => props.onEdit(event.currentTarget)}
+                aria-label={t("admin.catalogEdit")} title={t("admin.catalogEdit")}>
+                <Pencil className="h-4 w-4" />
+              </Button>
+            )}
+            {isLead && isPending && (
+              <>
+                <Button size="icon" className="h-11 w-11" disabled={!canPublish || busy}
+                  onClick={props.onPublish}
+                  aria-label={canPublish ? t("admin.catalogPublish") : t("admin.catalogOwnRow")}
+                  title={canPublish ? t("admin.catalogPublish") : t("admin.catalogOwnRowHint")}>
+                  <Check className="h-4 w-4" />
+                </Button>
+                <Button variant="ghost" size="icon" className="h-11 w-11 text-destructive hover:bg-destructive/10"
+                  onClick={props.onReject} aria-label={t("admin.catalogReject")} title={t("admin.catalogReject")}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </>
+            )}
+            {mayEdit && !isOff && (
+              <Button variant="ghost" size="icon" className="h-11 w-11 text-destructive hover:bg-destructive/10"
+                onClick={props.onRetire} aria-label={t("admin.catalogRetire")} title={t("admin.catalogRetire")}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+            {!isPending && isOff && isLead && (
+              <Button variant="outline" size="sm" className="h-11 gap-1.5 px-3" onClick={props.onRestore}>
+                <Check className="h-4 w-4" />
+                {t("admin.catalogRestore")}
+              </Button>
+            )}
+            {isLead && isPending && ownRow && (
+              <span className="ml-1 max-w-24 text-[10px] leading-tight text-muted-foreground">
+                {t("admin.catalogOwnRow")}
+              </span>
+            )}
+          </div>
+        </td>
+      </tr>
+      {audit && (
+        <tr className="border-b bg-muted/30 last:border-0">
+          <td colSpan={5} className="py-3">
+            {!audit.length ? (
+              <p className="text-xs text-muted-foreground">{t("admin.catalogAuditEmpty")}</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {audit.map((entry) => {
+                  const changes = diffOf(entry, t);
+                  return (
+                    <li key={entry.id} className="text-xs">
+                      <span className="font-semibold">{t(editActionKeys[entry.action] || "admin.catalogEditEdited")}</span>
+                      <span className="text-muted-foreground">
+                        {" · "}{entry.editorEmail || "—"}{" · "}{formatDate(entry.createdAt)}
+                      </span>
+                      {changes.length > 0 && (
+                        <p className="text-muted-foreground">{changes.join(" · ")}</p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}

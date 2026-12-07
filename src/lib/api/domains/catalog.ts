@@ -34,19 +34,19 @@ interface DrfPage<T> {
   results?: T[];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function stringOr(value: unknown, fallback = ""): string {
+export function stringOr(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
-function optionalString(value: unknown): string | undefined {
+export function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-function booleanOr(value: unknown, fallback = false): boolean {
+export function booleanOr(value: unknown, fallback = false): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 

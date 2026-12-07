@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
-import { Link, useLocation, useNavigate, Outlet } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, Outlet } from "react-router-dom";
 import {
   LayoutDashboard, Users, CreditCard, Shield, LogOut, Menu, X, ArrowLeft,
-  Store, Activity, User, AlertTriangle, Megaphone, MessageCircle, Briefcase,
+  Store, Activity, User, AlertTriangle, Megaphone, MessageCircle, Briefcase, BookOpen,
 } from "lucide-react";
 import { cn, toSafeDate } from "@/lib/utils";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -23,6 +23,10 @@ function AdminLayout() {
   const { t } = useI18n();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
+
+  // A catalogue typist is deliberately not `is_staff`: they may open this panel for
+  // one tab, so the gate is "platform admin OR catalogue curator", never a single flag.
+  const isCurator = Boolean(user?.isCatalogCurator || user?.isCatalogLead);
 
   // Pending counts for badges
   const [pendingPayments, setPendingPayments] = useState(0);
@@ -76,7 +80,7 @@ function AdminLayout() {
     );
   }
 
-  if (!authorized) {
+  if (!authorized && !isCurator) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
         <div className="text-center">
@@ -96,22 +100,33 @@ function AdminLayout() {
     badge?: number;
   }
 
-  const navItems: NavItem[] = [
-    { label: t("admin.dashboard"), icon: LayoutDashboard, path: "/admin" },
-    { label: t("admin.users"), icon: Users, path: "/admin/users" },
-    { label: "B2B Approvals", icon: Briefcase, path: "/admin/wholesale", badge: pendingWholesale },
-    { label: t("admin.shops"), icon: Store, path: "/admin/shops", badge: pendingShops },
-    { label: t("admin.payments"), icon: CreditCard, path: "/admin/payments", badge: pendingPayments },
-    { label: t("admin.activity"), icon: Activity, path: "/admin/activity" },
-    { label: "Makosa ya Mfumo", icon: AlertTriangle, path: "/admin/errors", badge: recentErrors },
-    { label: "Matangazo", icon: Megaphone, path: "/admin/announcements" },
-    { label: "Msaada", icon: MessageCircle, path: "/admin/support", badge: openTickets },
-  ];
+  const catalogItem: NavItem = { label: t("admin.catalog"), icon: BookOpen, path: "/admin/catalog" };
+
+  // What a curator sees is only what they may open: a nav item leading to a 403 page
+  // is worse than no item at all.
+  const navItems: NavItem[] = authorized
+    ? [
+        { label: t("admin.dashboard"), icon: LayoutDashboard, path: "/admin" },
+        catalogItem,
+        { label: t("admin.users"), icon: Users, path: "/admin/users" },
+        { label: "B2B Approvals", icon: Briefcase, path: "/admin/wholesale", badge: pendingWholesale },
+        { label: t("admin.shops"), icon: Store, path: "/admin/shops", badge: pendingShops },
+        { label: t("admin.payments"), icon: CreditCard, path: "/admin/payments", badge: pendingPayments },
+        { label: t("admin.activity"), icon: Activity, path: "/admin/activity" },
+        { label: "Makosa ya Mfumo", icon: AlertTriangle, path: "/admin/errors", badge: recentErrors },
+        { label: "Matangazo", icon: Megaphone, path: "/admin/announcements" },
+        { label: "Msaada", icon: MessageCircle, path: "/admin/support", badge: openTickets },
+      ]
+    : [catalogItem];
 
   const handleLogout = async () => {
     await dispatch(logoutUser());
     navigate("/login");
   };
+
+  // A curator who types an admin URL by heart is sent to their own tab instead of a
+  // page that would refuse them.
+  const onCatalog = location.pathname.startsWith("/admin/catalog");
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
@@ -127,7 +142,9 @@ function AdminLayout() {
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-destructive">
             <Shield className="h-5 w-5 text-destructive-foreground" />
           </div>
-          <span className="text-lg font-bold text-sidebar-primary-foreground">Admin Panel</span>
+          <span className="text-lg font-bold text-sidebar-primary-foreground">
+            {authorized ? "Admin Panel" : t("admin.catalogTitle")}
+          </span>
           <button className="ml-auto lg:hidden text-sidebar-foreground" onClick={() => setSidebarOpen(false)}>
             <X className="h-5 w-5" />
           </button>
@@ -187,12 +204,14 @@ function AdminLayout() {
           <button className="lg:hidden text-foreground" onClick={() => setSidebarOpen(true)}>
             <Menu className="h-6 w-6" />
           </button>
-          <span className="text-sm font-medium text-destructive bg-destructive/10 px-3 py-1 rounded-full">ADMIN</span>
+          <span className="text-sm font-medium text-destructive bg-destructive/10 px-3 py-1 rounded-full">
+            {authorized ? "ADMIN" : t("admin.curatorBadge")}
+          </span>
           <div className="flex-1" />
           <LanguageToggle variant="ghost" />
         </header>
         <main className="flex-1 overflow-y-auto p-4 lg:p-6">
-          <Outlet />
+          {!authorized && !onCatalog ? <Navigate to="/admin/catalog" replace /> : <Outlet />}
         </main>
       </div>
     </div>

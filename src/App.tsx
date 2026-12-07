@@ -105,6 +105,7 @@ const AdminErrors = lazy(() => import("@/pages/admin/AdminErrors"));
 const AdminAnnouncements = lazy(() => import("@/pages/admin/AdminAnnouncements"));
 const AdminSupport = lazy(() => import("@/pages/admin/AdminSupport"));
 const AdminWholesale = lazy(() => import("@/pages/admin/AdminWholesale"));
+const AdminCatalog = lazy(() => import("@/pages/admin/AdminCatalog"));
 
 const LoadingFallback = () => <FullPageLoader label="Inapakia" />;
 
@@ -310,6 +311,7 @@ const App = () => (
                       }
                     >
                       <Route index element={<AdminDashboard />} />
+                      <Route path="catalog" element={<AdminCatalog />} />
                       <Route path="users" element={<AdminUsers />} />
                       <Route path="payments" element={<AdminPayments />} />
                       <Route path="shops" element={<AdminShops />} />
