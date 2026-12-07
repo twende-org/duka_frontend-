@@ -10,11 +10,11 @@ import { ProfessionalImage } from "@/components/common/ProfessionalImage";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { useMasterCatalog, useTapToAdd } from "@/hooks/useMasterCatalog";
-import { useAppSelector } from "@/store/hooks";
+import { useCatalogFacets, useMasterCatalog, useTapToAdd } from "@/hooks/useMasterCatalog";
 import type { MasterCatalogProduct } from "@/types";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import CatalogStagingSheet from "./CatalogStagingSheet";
+import { Pill } from "./Pill";
 import { toSerialItems } from "@/lib/serials";
 
 /** The seeded electronics catalog; real rows from the API are merged in. */
@@ -79,12 +79,12 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   const [staged, setStaged] = useState<Record<string, StagedSelection>>({});
   const [stagingOpen, setStagingOpen] = useState(false);
 
-  const shop = useAppSelector((s) => s.shops.shops.find((s2) => s2.id === shopId));
   const filter = useMemo(
-    () => ({ shopId, q: debouncedSearch, category, brand, productCategories: shop?.productCategories }),
-    [shopId, debouncedSearch, category, brand, shop?.productCategories]
+    () => ({ shopId, q: debouncedSearch, category, brand }),
+    [shopId, debouncedSearch, category, brand]
   );
   const { data, isLoading, isFetchingNextPage, hasNextPage, fetchNextPage } = useMasterCatalog(filter);
+  const facets = useCatalogFacets(shopId);
   const tapToAdd = useTapToAdd(shopId);
 
   const catalogRows = useMemo(
@@ -92,17 +92,39 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
     [data]
   );
 
+  /**
+   * Rails come from the whole lane, not from the rows this dialog has fetched:
+   * words that only exist on page four used to be unreachable, and the rail
+   * rewrote itself on every scroll. Before the facet read answers, the seeded
+   * electronics words keep the picker usable.
+   */
   const categories = useMemo(() => {
-    const seen = new Set<string>(FALLBACK_CATEGORIES);
+    const fromApi = facets.data?.categories.map((facet) => facet.name) ?? [];
+    const seen = new Set<string>(fromApi.length ? fromApi : FALLBACK_CATEGORIES);
     for (const row of catalogRows) if (row.categoryName) seen.add(row.categoryName);
     return [...seen];
-  }, [catalogRows]);
+  }, [facets.data, catalogRows]);
+
+  /**
+   * The Swahili pill comes from the row's own `name_sw`, so a word added in the
+   * catalog tab is readable in the picker without a client release. The
+   * hardcoded keys only cover the seeded electronics words, which is what the
+   * rails show before the facet read answers.
+   */
+  const swahiliLabels = useMemo(
+    () => new Map((facets.data?.categories ?? []).map((facet) => [facet.name, facet.nameSw])),
+    [facets.data]
+  );
+  const categoryLabel = (name: string) =>
+    swahiliLabels.get(name) || (CATEGORY_KEYS[name] ? t(CATEGORY_KEYS[name]) : name);
 
   const brands = useMemo(() => {
+    const fromApi = facets.data?.brands ?? [];
+    if (fromApi.length) return fromApi.slice(0, 12).map((facet) => facet.name);
     const counts = new Map<string, number>();
     for (const row of catalogRows) if (row.brand) counts.set(row.brand, (counts.get(row.brand) || 0) + 1);
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name]) => name);
-  }, [catalogRows]);
+  }, [facets.data, catalogRows]);
 
   const stagedCount = Object.keys(staged).length;
 
@@ -165,7 +187,7 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
                 <Pill active={!category} onClick={() => setCategory("")}>{t("catalog.allCategories")}</Pill>
                 {categories.map((name) => (
                   <Pill key={name} active={category === name} onClick={() => setCategory(category === name ? "" : name)}>
-                    {CATEGORY_KEYS[name] ? t(CATEGORY_KEYS[name]) : name}
+                    {categoryLabel(name)}
                   </Pill>
                 ))}
               </div>
@@ -280,23 +302,6 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
         }}
       />
     </>
-  );
-}
-
-function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-bold transition-colors",
-        active
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-border/60 bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground"
-      )}
-    >
-      {children}
-    </button>
   );
 }
 

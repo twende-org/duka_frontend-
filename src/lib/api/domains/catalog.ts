@@ -131,9 +131,6 @@ export interface MasterCatalogSearchParams {
   brand?: string;
   /** One lane, exactly as the backend's single-value filter has always worked. */
   niche?: string;
-  /** The merchant's catalog lanes; the backend falls back to all when a lane
-   *  has no seeded rows yet. */
-  niches?: string[];
   page?: number;
   pageSize?: number;
   signal?: AbortSignal;
@@ -161,7 +158,6 @@ export async function searchMasterCatalog(
       category: params.category || undefined,
       brand: params.brand || undefined,
       niche: params.niche || undefined,
-      niches: params.niches?.length ? params.niches.join(",") : undefined,
       page,
       page_size: params.pageSize ?? CATALOG_PAGE_SIZE,
     },
@@ -173,6 +169,50 @@ export async function searchMasterCatalog(
     count: typeof body?.count === "number" ? body.count : results.length,
     nextPage: body?.next ? page + 1 : null,
   };
+}
+
+export interface CatalogFacet {
+  name: string;
+  /** Swahili shelf label from `CatalogCategory.name_sw`; "" when unlisted. */
+  nameSw: string;
+  count: number;
+}
+
+export interface CatalogFacets {
+  categories: CatalogFacet[];
+  brands: CatalogFacet[];
+}
+
+/**
+ * The picker's filter rails, counted over the whole lane the shop browses.
+ * Counts ignore the selected category/brand so the rail stays complete while a
+ * pill is on.
+ */
+export async function getCatalogFacets(params: {
+  shopId: string;
+  niche?: string;
+  signal?: AbortSignal;
+}): Promise<CatalogFacets> {
+  const body = await getApiClient().get<Record<string, unknown>>(`${MASTER_PRODUCTS_PATH}facets/`, {
+    query: { shop_id: params.shopId, niche: params.niche || undefined },
+    signal: params.signal,
+  });
+  const facetRow = (raw: unknown): CatalogFacet | null => {
+    if (!isRecord(raw)) return null;
+    const name = stringOr(raw.name);
+    if (!name) return null;
+    return {
+      name,
+      nameSw: stringOr(raw.nameSw),
+      count: typeof raw.count === "number" ? raw.count : 0,
+    };
+  };
+  const rows = (key: keyof CatalogFacets): CatalogFacet[] =>
+    (Array.isArray(body?.[key]) ? (body[key] as unknown[]) : [])
+      .map(facetRow)
+      .filter((row): row is CatalogFacet => row !== null);
+
+  return { categories: rows("categories"), brands: rows("brands") };
 }
 
 export interface TapToAddLine {
