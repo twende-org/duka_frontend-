@@ -83,6 +83,14 @@ export function toUserProfile(raw: unknown): UserProfile {
         : undefined,
     corporateProfile: toCorporateProfile(record.corporateProfile ?? record.corporate_profile),
     isStaff: Boolean(record.isStaff ?? record.is_staff),
+    // The server has already applied the curator deadline, so these are taken as
+    // they arrive: `false` means "cannot open the catalogue tab", not "unknown".
+    isCatalogCurator: Boolean(record.isCatalogCurator ?? record.is_catalog_curator),
+    isCatalogLead: Boolean(record.isCatalogLead ?? record.is_catalog_lead),
+    catalogSections: Array.isArray(record.catalogSections ?? record.catalog_sections)
+      ? (record.catalogSections ?? record.catalog_sections).map(String)
+      : [],
+    curatorUntil: pickString(record, "curatorUntil", "curator_until") || undefined,
   };
 }
 

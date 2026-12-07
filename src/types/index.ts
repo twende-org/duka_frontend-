@@ -323,6 +323,16 @@ export interface UserProfile {
   corporateProfile?: CorporateProfile; // Corporate profile mapping
   defaultWorkspace?: "merchant" | "customer" | "ask"; // Preference for dual-role users
   isStaff?: boolean; // Platform admin flag (Django is_staff); gates the admin area
+  /**
+   * Catalogue curation rights, answered by the server with the deadline already
+   * applied — an expired grant arrives as `false`, so the gate never has to
+   * compare dates itself. `isStaff` says nothing about this job, and a curator is
+   * normally not a platform admin.
+   */
+  isCatalogCurator?: boolean;
+  isCatalogLead?: boolean;
+  catalogSections?: string[];
+  curatorUntil?: string;
 }
 
 export function hasMerchantCapability(user: UserProfile | null): boolean {
