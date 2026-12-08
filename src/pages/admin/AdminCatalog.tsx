@@ -12,11 +12,15 @@
  * The picker's rules stay the server's: this page never lists a vertical the
  * account was not granted, and the category control only offers words a lead has
  * listed — a typed word would become a real shelf in every shop that taps it in.
+ *
+ * A photo is a typing aid here, never a writer. The camera answers with drafts that
+ * land in these same inputs, so what gets filed still passes the cap, the audit
+ * trail and the author-cannot-approve rule as though it had been typed.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Pencil,
-  Plus, Search, Trash2, X,
+  BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, ImageUp, Loader2,
+  Pencil, Plus, Search, Sparkles, Trash2, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,15 +31,24 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader } from "@/components/common/Loader";
+import { CameraCapture } from "@/components/common/CameraCapture";
 import { Pill } from "@/components/catalog/Pill";
+import {
+  CatalogDetailFields, CatalogWordFieldsEditor, fieldLabel, missingRequired,
+  type FieldValues,
+} from "@/components/admin/CatalogDetailFields";
+import { CatalogShelfDialog } from "@/components/admin/CatalogShelfDialog";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { useAppSelector } from "@/store/hooks";
 import { cn, toSafeDate } from "@/lib/utils";
 import { ApiError } from "@/lib/api/errors";
+import { compressImage } from "@/lib/imageUtils";
+import { fileToDataUrl } from "@/lib/qr";
 import { toast } from "sonner";
 import {
   addCatalogWord,
   createCatalogRow,
+  draftCatalogRows,
   fetchCatalogEdits,
   fetchCatalogRows,
   fetchCatalogSections,
@@ -45,14 +58,18 @@ import {
   restoreCatalogRow,
   retireCatalogRow,
   updateCatalogRow,
+  updateCatalogWord,
   CATALOG_TABLE_PAGE_SIZE,
   type CatalogEditEntry,
+  type CatalogField,
+  type CatalogPhotoDraft,
   type CatalogReview,
   type CatalogRow,
   type CatalogRowDraft,
   type CatalogSectionStat,
   type CatalogWord,
 } from "@/lib/api/domains/catalogCurator";
+import { uploadImageOnApi } from "@/lib/api/domains/uploads";
 
 const PAGE_SIZE = CATALOG_TABLE_PAGE_SIZE;
 
@@ -139,6 +156,21 @@ export default function AdminCatalog() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [wordForm, setWordForm] = useState<{ name: string; nameSw: string } | null>(null);
+
+  // The camera path for one row: the photo that was read, what it answered, and the
+  // extra products it found that belong in the shelf list instead of this form.
+  const [photoDraft, setPhotoDraft] = useState<{ dataUrl: string; draft: CatalogPhotoDraft } | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoNotice, setPhotoNotice] = useState("");
+  const [attachPhoto, setAttachPhoto] = useState(true);
+  const [photoCameraOpen, setPhotoCameraOpen] = useState(false);
+  const [shelfExtra, setShelfExtra] = useState<CatalogPhotoDraft[]>();
+  const [shelfOpen, setShelfOpen] = useState(false);
+  const [shelfInitial, setShelfInitial] = useState<CatalogPhotoDraft[] | undefined>();
+  // A lead's inline editor for what one category asks a product to carry.
+  const [wordEditor, setWordEditor] = useState<CatalogWord | null>(null);
+  const [wordBusy, setWordBusy] = useState(false);
+  const photoUploadRef = useRef<HTMLInputElement>(null);
 
   const [audit, setAudit] = useState<{ rowId: string; entries: CatalogEditEntry[] } | null>(null);
   // Which row a dialog was opened from, so focus can go back to it on close.
@@ -273,12 +305,132 @@ export default function AdminCatalog() {
     });
   }
 
+  // ── the camera path ────────────────────────────────────────────────────────
+  // A photo is read into drafts, never straight into a row: whatever the model
+  // guesses still goes through the same POST, review queue and daily cap as typing.
+  function clearPhoto() {
+    setPhotoDraft(null);
+    setPhotoNotice("");
+    setPhotoBusy(false);
+    setShelfExtra(undefined);
+  }
+
+  /** Fills only what is still empty, so a typist's own typing is never overwritten. */
+  function applyPhotoDraft(photo: CatalogPhotoDraft, rest: CatalogPhotoDraft[]) {
+    const read: FieldValues = { ...photo.other };
+    for (const field of photo.fields) {
+      const value = (field.value ?? "").trim();
+      if (value) read[field.key] = value;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      name: prev.name.trim() ? prev.name : photo.name,
+      brand: prev.brand.trim() ? prev.brand : photo.brand,
+      barcode: (prev.barcode || "").trim() ? prev.barcode : photo.barcode,
+      defaultWarranty: (prev.defaultWarranty || "").trim() ? prev.defaultWarranty : photo.warranty,
+      // A word the model could not place leaves the pick untouched rather than
+      // filing the row under a shelf that does not exist.
+      category: photo.categoryId || prev.category,
+      requiresImei: prev.requiresImei || photo.requiresImei,
+      attributes: { ...read, ...(prev.attributes ?? {}) },
+    }));
+    const missing = missingRequired(photo.fields, read);
+    const notes: string[] = [];
+    if (photo.already) {
+      notes.push(photo.already.reviewStatus === "approved"
+        ? `${t("admin.catalogAlready")} — ${photo.already.rowName}`
+        : `${t("admin.catalogAlreadyPending")} — ${photo.already.rowName}`);
+    }
+    if (missing.length) {
+      notes.push(`${t("admin.catalogDetailsMissing")}: ${missing.map(fieldLabel).join(", ")}`);
+    }
+    if (photo.unplacedCategory) {
+      notes.push(`${t("admin.catalogShelfUnplaced")}: ${photo.unplacedCategory}`);
+    }
+    setPhotoNotice(notes.join(" · "));
+    setShelfExtra(rest);
+  }
+
+  async function readPhoto(dataUrl: string) {
+    setPhotoBusy(true);
+    setPhotoNotice("");
+    setShelfExtra(undefined);
+    try {
+      const compressed = await compressImage(dataUrl, {
+        maxWidth: 1600, maxHeight: 1600, quality: 0.7, format: "image/jpeg",
+      });
+      const result = await draftCatalogRows({ image: compressed, section: sectionKey });
+      if (!result.drafts.length) {
+        setPhotoNotice(t("admin.catalogPhotoReadFail"));
+        return;
+      }
+      setPhotoDraft({ dataUrl, draft: result.drafts[0] });
+      applyPhotoDraft(result.drafts[0], result.drafts.slice(1));
+      if (result.drafts.length > 1) {
+        setPhotoNotice((prev) => [prev, `${t("admin.catalogPhotoMany")} ${result.drafts.length}`]
+          .filter(Boolean).join(" · "));
+      }
+    } catch (error) {
+      setPhotoNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  async function handlePhotoFile(file: File | undefined | null) {
+    if (!file) return;
+    try {
+      await readPhoto(await fileToDataUrl(file));
+    } catch (error) {
+      setPhotoNotice(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** Hands the extra products from the same photo to the shelf list — no second read. */
+  function openShelfWithExtras() {
+    setShelfInitial(shelfExtra);
+    setShelfOpen(true);
+  }
+
+  async function handleSaveWordFields(fields: CatalogField[]) {
+    if (!wordEditor) return;
+    setWordBusy(true);
+    try {
+      const word = await updateCatalogWord(wordEditor.id, { fields });
+      setWords((prev) => prev.map((item) => (item.id === word.id ? word : item)));
+      setWordEditor(null);
+      toast.success(`${t("admin.catalogWordFieldsSave")}: ${word.label}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setWordBusy(false);
+    }
+  }
+
+  async function handleResetWordFields() {
+    if (!wordEditor) return;
+    setWordBusy(true);
+    try {
+      const word = await updateCatalogWord(wordEditor.id, { fields: [] });
+      setWords((prev) => prev.map((item) => (item.id === word.id ? word : item)));
+      setWordEditor(null);
+      toast.success(`${t("admin.catalogWordFieldsReset")}: ${word.label}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setWordBusy(false);
+    }
+  }
+
   function openCreate(trigger: HTMLElement | null) {
     lastTriggerRef.current = trigger;
     setEditing(null);
     setDraft(emptyDraft());
     setErrors({});
     setWordForm(null);
+    setWordEditor(null);
+    setAttachPhoto(true);
+    clearPhoto();
     setDialogOpen(true);
   }
 
@@ -292,6 +444,8 @@ export default function AdminCatalog() {
     });
     setErrors({});
     setWordForm(null);
+    setWordEditor(null);
+    clearPhoto();
     setDialogOpen(true);
   }
 
@@ -307,6 +461,12 @@ export default function AdminCatalog() {
     setErrors({});
     const payload: CatalogRowDraft = { ...draft, name: draft.name.trim(), brand: draft.brand.trim() };
     try {
+      if (!editing && attachPhoto && photoDraft && !payload.imageUrl) {
+        // The photographed pack is the best image a new row will get, but a link the
+        // typist pasted on purpose outranks it — and switching the option off files
+        // the row without an image at all.
+        payload.imageUrl = await uploadImageOnApi(photoDraft.dataUrl, { folder: "products" });
+      }
       if (editing) {
         // The word pick is only sent when it changed: an unchanged `category` would
         // re-derive the vertical from a stale id instead of leaving the row where it is.
@@ -357,6 +517,9 @@ export default function AdminCatalog() {
   }
 
   const groupedWords = sectionKey ? words : [];
+  // The details the form asks for follow this pick, because the word — not the
+  // vertical — is what decides which shelf a merchant's product lands on.
+  const pickedWord = words.find((word) => word.id === draft.category);
   const pendingCount = section?.pending ?? 0;
   const from = rows.length ? (page - 1) * PAGE_SIZE + 1 : 0;
   const to = (page - 1) * PAGE_SIZE + rows.length;
@@ -373,13 +536,20 @@ export default function AdminCatalog() {
           <p className="page-description">{t("admin.catalogDesc")}</p>
         </div>
         {canWrite && (
-          <Button
-            className="gap-2"
-            onClick={(event) => openCreate(event.currentTarget)}
-          >
-            <Plus className="h-4 w-4" />
-            {t("admin.catalogAdd")}
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" className="gap-2"
+              onClick={() => { setShelfInitial(undefined); setShelfOpen(true); }}>
+              <Camera className="h-4 w-4" />
+              {t("admin.catalogShelfCta")}
+            </Button>
+            <Button
+              className="gap-2"
+              onClick={(event) => openCreate(event.currentTarget)}
+            >
+              <Plus className="h-4 w-4" />
+              {t("admin.catalogAdd")}
+            </Button>
+          </div>
         )}
       </div>
 
@@ -551,6 +721,40 @@ export default function AdminCatalog() {
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4 mt-1">
+            {!editing && (
+              <div className="rounded-md border border-border/60 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-medium">{t("admin.catalogPhotoTitle")}</p>
+                  {photoBusy ? (
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Loader size={12} />{t("admin.catalogPhotoReading")}
+                    </span>
+                  ) : (
+                    <div className="flex gap-1.5">
+                      <Button type="button" size="sm" variant="outline" className="gap-1.5"
+                        onClick={() => setPhotoCameraOpen(true)}>
+                        <Camera className="h-3.5 w-3.5" />{t("admin.catalogPhotoCamera")}
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" className="gap-1.5"
+                        onClick={() => photoUploadRef.current?.click()}>
+                        <ImageUp className="h-3.5 w-3.5" />{t("admin.catalogPhotoUpload")}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{t("admin.catalogPhotoHint")}</p>
+                {photoNotice && (
+                  <p className="mt-1.5 text-xs text-warning" role="status">{photoNotice}</p>
+                )}
+                {!photoBusy && (shelfExtra?.length ?? 0) > 0 && (
+                  <button type="button" onClick={openShelfWithExtras}
+                    className="mt-2 flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {t("admin.catalogShelfHandoff")} {shelfExtra?.length}
+                  </button>
+                )}
+              </div>
+            )}
             <div>
               <Label htmlFor="catalog-name" className="mb-1.5 block">{t("admin.catalogFieldName")}</Label>
               <Input id="catalog-name" value={draft.name} autoFocus
@@ -612,7 +816,37 @@ export default function AdminCatalog() {
                   </div>
                 </div>
               )}
+              {!wordForm && !wordEditor && isLead && pickedWord && (
+                <button type="button" onClick={() => setWordEditor(pickedWord)}
+                  className="mt-1.5 ml-3 text-xs font-medium text-primary hover:underline">
+                  {t("admin.catalogWordFieldsCta")}
+                </button>
+              )}
+              {wordEditor && (
+                <div className="mt-2 rounded-md border border-border/60 p-2">
+                  <CatalogWordFieldsEditor
+                    wordName={wordEditor.label}
+                    initial={wordEditor.fields}
+                    ownFields={wordEditor.ownFields}
+                    busy={wordBusy}
+                    t={t}
+                    onSave={handleSaveWordFields}
+                    onReset={handleResetWordFields}
+                    onCancel={() => setWordEditor(null)}
+                  />
+                </div>
+              )}
             </div>
+
+            {/* What this category asks a product to say about itself — the typist's
+                reason for filing the row instead of the merchant typing it themselves. */}
+            <CatalogDetailFields
+              fields={pickedWord?.fields ?? []}
+              values={draft.attributes ?? {}}
+              onChange={(values) => setDraft({ ...draft, attributes: values })}
+              t={t}
+              idPrefix="row-detail"
+            />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
@@ -632,6 +866,17 @@ export default function AdminCatalog() {
 
             <div>
               <Label htmlFor="catalog-image" className="mb-1.5 block">{t("admin.catalogFieldImage")}</Label>
+              {photoDraft && (
+                <div className="mb-2 flex items-center gap-2.5">
+                  <img src={photoDraft.dataUrl} alt="" className="h-12 w-12 shrink-0 rounded-md border object-cover" />
+                  <div className="flex flex-1 items-center justify-between gap-3 rounded-md border border-border/60 px-2.5 py-1.5">
+                    <Label htmlFor="catalog-attach" className="cursor-pointer text-xs">
+                      {t("admin.catalogPhotoAttach")}
+                    </Label>
+                    <Switch id="catalog-attach" checked={attachPhoto} onCheckedChange={setAttachPhoto} />
+                  </div>
+                </div>
+              )}
               <Input id="catalog-image" value={draft.imageUrl || ""}
                 onChange={(event) => setDraft({ ...draft, imageUrl: event.target.value })}
                 placeholder="https://…" />
@@ -663,6 +908,38 @@ export default function AdminCatalog() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Mounted beside the form dialog, not inside it: both are portals, so the
+          camera sheet still stacks above the form without trapping its focus. */}
+      <CameraCapture
+        isOpen={photoCameraOpen}
+        onClose={() => setPhotoCameraOpen(false)}
+        onCapture={(dataUrl) => {
+          setPhotoCameraOpen(false);
+          void readPhoto(dataUrl);
+        }}
+        title={t("admin.catalogPhotoCamera")}
+      />
+      <input
+        ref={photoUploadRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          void handlePhotoFile(file);
+        }}
+      />
+      <CatalogShelfDialog
+        open={shelfOpen}
+        onClose={() => { setShelfOpen(false); setShelfInitial(undefined); }}
+        sectionKey={sectionKey}
+        sectionLabel={section?.nameSw || section?.name || ""}
+        words={words}
+        initialDrafts={shelfInitial}
+        onFiled={reload}
+      />
     </div>
   );
 }

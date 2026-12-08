@@ -39,11 +39,17 @@ vi.mock("@/lib/api/index", async () => {
 const {
   addCatalogWord,
   createCatalogRow,
+  draftCatalogRows,
   fetchCatalogRows,
+  fetchCatalogWords,
   fromApiCatalogRow,
+  photoDraftToRowInput,
   retireCatalogRow,
+  updateCatalogWord,
 } = await import("./catalogCurator");
 const { ApiError } = await import("../errors");
+// Type-only, so it is erased before runtime and cannot bypass the mock above.
+type CatalogPhotoDraft = import("./catalogCurator").CatalogPhotoDraft;
 
 describe("catalog curation queries", () => {
   beforeEach(() => {
@@ -144,5 +150,153 @@ describe("catalog row shape", () => {
     expect(fromApiCatalogRow({ reviewStatus: "under_review", isActive: true }).reviewStatus).toBe("pending");
     expect(fromApiCatalogRow({}).isActive).toBe(false);
     expect(fromApiCatalogRow({}).categoryId).toBe("");
+  });
+
+  it("keeps a numeric detail as the text a form field needs", () => {
+    // A weight read off a pack arrives as a number; attributes are stored as strings,
+    // and a nested or boolean answer is not an answer at all.
+    const row = fromApiCatalogRow({ attributes: { weight: 750, pack: null, tuned: true, note: "  " } });
+    expect(row.attributes).toEqual({ weight: "750" });
+  });
+});
+
+describe("shelf words and their details", () => {
+  beforeEach(() => {
+    probe.requests.length = 0;
+    probe.respond = { status: 200, body: {} };
+  });
+
+  it("reads the details a word asks for, and whether they are the word's own", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        categories: [{
+          id: "w-1", name: "Cooking Oil", nameSw: "Mafuta ya Kupikia", rows: 12, ownFields: true,
+          fields: [{ key: "volume", sw: "Kiasi (ml/l)", en: "Volume", required: true }],
+        }],
+      },
+    };
+    const [word] = await fetchCatalogWords("food");
+    expect(probe.requests[0].url).toContain("/api/v1/catalog/categories/?section=food");
+    expect(word.label).toBe("Mafuta ya Kupikia (Cooking Oil)");
+    expect(word.fields).toEqual([{ key: "volume", sw: "Kiasi (ml/l)", en: "Volume", required: true, value: "" }]);
+    expect(word.ownFields).toBe(true);
+  });
+
+  it("retunes a word without sending a value for its details", async () => {
+    probe.respond = {
+      status: 200,
+      body: { id: "w-1", name: "Phones", nameSw: "Simu", fields: [{ key: "storage", en: "Storage" }] },
+    };
+    await updateCatalogWord("w 1", {
+      nameSw: "Simu Mpya",
+      fields: [{ key: "storage", sw: "Hifadhi", en: "Storage", required: true, value: "128GB" }],
+    });
+    expect(probe.requests[0].method).toBe("PATCH");
+    expect(probe.requests[0].url).toBe("http://api.test/api/v1/catalog/categories/w%201/");
+    const sent = JSON.parse(probe.requests[0].body!);
+    expect(sent.nameSw).toBe("Simu Mpya");
+    // `value` is a draft's answer, never part of a template — it must not be stored.
+    expect(sent.fields).toEqual([{ key: "storage", sw: "Hifadhi", en: "Storage", required: true }]);
+  });
+
+  it("sends an empty list as the way to fall back to the vertical", async () => {
+    await updateCatalogWord("w-1", { fields: [] });
+    expect(JSON.parse(probe.requests[0].body!)).toEqual({ fields: [] });
+  });
+});
+
+describe("photo drafts", () => {
+  const oilDraft = (overrides: Partial<CatalogPhotoDraft> = {}): CatalogPhotoDraft => ({
+    name: "Sunco Cooking Oil",
+    brand: "Sunco",
+    barcode: "6001234567890",
+    warranty: "",
+    categoryId: "w-oil",
+    categoryName: "Cooking Oil",
+    categorySw: "Mafuta ya Kupikia",
+    sectionKey: "food",
+    fields: [
+      { key: "volume", sw: "Kiasi (ml/l)", en: "Volume", required: true, value: "5L" },
+      { key: "pack_type", sw: "Aina ya Kifurushi", en: "Pack type", required: false, value: "" },
+      { key: "shelf_life", sw: "Muda wa Kuhifadhi", en: "Shelf life", required: true, value: "18 months" },
+    ],
+    other: { origin: "Tanzania" },
+    missing: ["pack_type"],
+    already: null,
+    requiresImei: false,
+    unplacedCategory: "",
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    probe.requests.length = 0;
+    probe.respond = { status: 200, body: {} };
+  });
+
+  it("posts the compressed photo and maps what the model read", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        drafts: [oilDraft(), { name: "Puma 2L", categoryId: "", unplacedCategory: "Cooking fat" }],
+        words: [{ id: "w-oil", name: "Cooking Oil", nameSw: "Mafuta" }],
+        readNothing: false,
+      },
+    };
+    const result = await draftCatalogRows({ image: "data:image/jpeg;base64,AAA", section: "food" });
+    expect(probe.requests[0].method).toBe("POST");
+    expect(JSON.parse(probe.requests[0].body!)).toEqual({ image: "data:image/jpeg;base64,AAA", section: "food" });
+    expect(result.drafts).toHaveLength(2);
+    expect(result.words[0].label).toBe("Mafuta (Cooking Oil)");
+    expect(result.readNothing).toBe(false);
+    // A missing field list and a missing clash both read as empty, not as undefined.
+    expect(result.drafts[1].fields).toEqual([]);
+    expect(result.drafts[1].already).toBeNull();
+    expect(result.drafts[1].unplacedCategory).toBe("Cooking fat");
+  });
+
+  it("says nothing was read even when the model answered with junk", async () => {
+    probe.respond = { status: 200, body: { drafts: [] } };
+    const result = await draftCatalogRows({ image: "data:image/jpeg;base64,AAA" });
+    expect(result.readNothing).toBe(true);
+    expect(JSON.parse(probe.requests[0].body!).section).toBe("");
+  });
+
+  it("carries a clash through so the typist sees the row before filing a twin", async () => {
+    probe.respond = {
+      status: 200,
+      body: { drafts: [oilDraft({ already: { reason: "barcode", rowId: "r-1", rowName: "Sunco 5L", reviewStatus: "approved" } })] },
+    };
+    const [draft] = (await draftCatalogRows({ image: "data:image/jpeg;base64,AAA" })).drafts;
+    expect(draft.already).toEqual({ reason: "barcode", rowId: "r-1", rowName: "Sunco 5L", reviewStatus: "approved" });
+  });
+
+  it("files a draft through the same body as typed row, details and all", () => {
+    const input = photoDraftToRowInput(oilDraft());
+    expect(input).toEqual({
+      name: "Sunco Cooking Oil",
+      brand: "Sunco",
+      // The word's id, never its name — a typed word would create a shelf in every shop.
+      category: "w-oil",
+      barcode: "6001234567890",
+      imageUrl: "",
+      defaultWarranty: "",
+      requiresImei: false,
+      attributes: { origin: "Tanzania", volume: "5L", shelf_life: "18 months" },
+    });
+    // A blank answer is not an answer: it stays out instead of storing "".
+    expect(input.attributes).not.toHaveProperty("pack_type");
+  });
+
+  it("lets the typist's own edit beat what the model guessed", () => {
+    const input = photoDraftToRowInput(oilDraft(), {
+      name: "Sunco 5L (karathini)",
+      category: "w-other",
+      attributes: { volume: "5L x 4" },
+    });
+    expect(input.name).toBe("Sunco 5L (karathini)");
+    expect(input.category).toBe("w-other");
+    expect(input.attributes.volume).toBe("5L x 4");
+    expect(input.attributes.origin).toBe("Tanzania");
   });
 });

@@ -5,6 +5,8 @@
  *   GET    /api/v1/catalog/sections/
  *   GET    /api/v1/catalog/categories/?section=food
  *   POST   /api/v1/catalog/categories/                       (lead)
+ *   PATCH  /api/v1/catalog/categories/{id}/                  (lead)
+ *   POST   /api/v1/catalog/ai-draft/
  *   GET    /api/v1/catalog/master-products/?section&review_status&mine&search&page&page_size
  *   POST   /api/v1/catalog/master-products/
  *   PATCH  /api/v1/catalog/master-products/{id}/
@@ -20,12 +22,17 @@
  * Nothing here says "make it live". `isActive` and `reviewStatus` come back as
  * read-only; publishing is a call of its own so the server can refuse a lead who
  * is approving their own typing, and name whoever did it.
+ *
+ * `draftCatalogRows` is the camera shortcut, and it writes nothing: its answer is
+ * drafts that go through the same `createCatalogRow` a typed row uses, so a model's
+ * guess stays a typing aid and never a second writer behind the review queue.
  */
 import { getApiClient } from "../index";
 import { booleanOr, optionalString, stringOr, isRecord } from "./catalog";
 
 const SECTIONS_PATH = "/api/v1/catalog/sections/";
 const CATEGORIES_PATH = "/api/v1/catalog/categories/";
+const DRAFTS_PATH = "/api/v1/catalog/ai-draft/";
 const ROWS_PATH = "/api/v1/catalog/master-products/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
 
@@ -44,6 +51,20 @@ export interface CatalogSectionStat {
   canWrite: boolean;
 }
 
+/** One detail a shelf asks a product to carry, e.g. storage / Hifadhi / Storage.
+ *
+ * The key is what gets stored on the row and copied into every shop's own product, so
+ * it never comes from a free-typed label; the two names are what a person reads.
+ */
+export interface CatalogField {
+  key: string;
+  sw: string;
+  en: string;
+  required: boolean;
+  /** Only a draft carries this: the value the photo was read to fill it with. */
+  value?: string;
+}
+
 export interface CatalogWord {
   id: string;
   name: string;
@@ -51,6 +72,10 @@ export interface CatalogWord {
   /** What a typist reads: "Mafuta ya Kupikia (Cooking Oil)". */
   label: string;
   rows: number;
+  /** The details this kind of product is expected to say about itself. */
+  fields: CatalogField[];
+  /** False when the list comes from the vertical's default rather than this word. */
+  ownFields: boolean;
 }
 
 export interface CatalogRow {
@@ -97,6 +122,47 @@ export interface CatalogRowDraft {
   attributes?: Record<string, string>;
 }
 
+/** What the catalogue already holds that a draft would collide with. */
+export interface CatalogDraftClash {
+  reason: "name" | "barcode";
+  rowId: string;
+  rowName: string;
+  reviewStatus: CatalogReview;
+}
+
+/**
+ * One product a photo was read into, already placed on a listed shelf word.
+ *
+ * `fields` carries the word's own details with the values filled in, so the dialog
+ * renders one form whether a typist typed the row or photographed it. Anything the
+ * model read that the word does not ask for survives in `other` instead of vanishing,
+ * and `missing` names the required details the pack could not answer.
+ */
+export interface CatalogPhotoDraft {
+  name: string;
+  brand: string;
+  barcode: string;
+  warranty: string;
+  categoryId: string;
+  categoryName: string;
+  categorySw: string;
+  sectionKey: string;
+  fields: CatalogField[];
+  other: Record<string, string>;
+  missing: string[];
+  already: CatalogDraftClash | null;
+  requiresImei: boolean;
+  /** The category text a model returned that matched no listed word. */
+  unplacedCategory: string;
+}
+
+export interface CatalogPhotoResult {
+  drafts: CatalogPhotoDraft[];
+  /** The words the photo was matched against, so a typist can place one by hand. */
+  words: CatalogWord[];
+  readNothing: boolean;
+}
+
 export interface CatalogEditEntry {
   id: string;
   action: CatalogEditAction;
@@ -130,7 +196,7 @@ export function fromApiCatalogRow(raw: unknown): CatalogRow {
     imageUrl: optionalString(row.imageUrl),
     defaultWarranty: optionalString(row.defaultWarranty),
     requiresImei: booleanOr(row.requiresImei),
-    attributes: isRecord(row.attributes) ? (row.attributes as Record<string, string>) : {},
+    attributes: stringMapOf(row.attributes),
     isVerified: booleanOr(row.isVerified, true),
     isActive: booleanOr(row.isActive),
     reviewStatus: reviewOf(row.reviewStatus),
@@ -165,6 +231,63 @@ function fromApiWord(raw: unknown): CatalogWord {
     nameSw,
     label: stringOr(row.label) || (nameSw ? `${nameSw} (${name})` : name),
     rows: typeof row.rows === "number" ? row.rows : 0,
+    fields: (Array.isArray(row.fields) ? row.fields : []).map(fromApiField),
+    ownFields: booleanOr(row.ownFields),
+  };
+}
+
+function fromApiField(raw: unknown): CatalogField {
+  const row = isRecord(raw) ? raw : {};
+  const key = stringOr(row.key);
+  return {
+    key,
+    sw: stringOr(row.sw),
+    en: stringOr(row.en, key),
+    required: booleanOr(row.required),
+    value: optionalString(row.value) ?? "",
+  };
+}
+
+/** Details are stored as scalars, but a number is a legitimate answer for a weight. */
+function stringMapOf(raw: unknown): Record<string, string> {
+  if (!isRecord(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === null || value === undefined || typeof value === "boolean" || typeof value === "object") continue;
+    const text = String(value).trim();
+    if (text) out[key] = text;
+  }
+  return out;
+}
+
+function fromApiClash(raw: unknown): CatalogDraftClash | null {
+  if (!isRecord(raw)) return null;
+  const reason = stringOr(raw.reason) === "barcode" ? "barcode" : "name";
+  return {
+    reason,
+    rowId: stringOr(raw.rowId),
+    rowName: stringOr(raw.rowName),
+    reviewStatus: reviewOf(raw.reviewStatus),
+  };
+}
+
+function fromApiDraft(raw: unknown): CatalogPhotoDraft {
+  const row = isRecord(raw) ? raw : {};
+  return {
+    name: stringOr(row.name),
+    brand: stringOr(row.brand),
+    barcode: stringOr(row.barcode),
+    warranty: stringOr(row.warranty),
+    categoryId: stringOr(row.categoryId),
+    categoryName: stringOr(row.categoryName),
+    categorySw: stringOr(row.categorySw),
+    sectionKey: stringOr(row.sectionKey),
+    fields: (Array.isArray(row.fields) ? row.fields : []).map(fromApiField),
+    other: stringMapOf(row.other),
+    missing: (Array.isArray(row.missing) ? row.missing : []).map((key) => stringOr(key)),
+    already: fromApiClash(row.already),
+    requiresImei: booleanOr(row.requiresImei),
+    unplacedCategory: stringOr(row.unplacedCategory),
   };
 }
 
@@ -197,13 +320,89 @@ export async function fetchCatalogWords(section: string): Promise<CatalogWord[]>
 }
 
 /** Lead only: a new word is the one thing that creates a shelf in every shop. */
-export async function addCatalogWord(input: { section: string; name: string; nameSw?: string }): Promise<CatalogWord> {
+export async function addCatalogWord(input: {
+  section: string;
+  name: string;
+  nameSw?: string;
+  fields?: CatalogField[];
+}): Promise<CatalogWord> {
   const body = await getApiClient().post<unknown>(CATEGORIES_PATH, {
     section: input.section,
     name: input.name,
     nameSw: input.nameSw ?? "",
+    ...(input.fields ? { fields: input.fields.map(fieldBody) } : {}),
   });
   return fromApiWord(body);
+}
+
+/** What a word's details list is allowed to send: the shape, never the values. */
+function fieldBody(field: CatalogField) {
+  return { key: field.key, sw: field.sw, en: field.en, required: field.required };
+}
+
+/**
+ * Lead only: retune one shelf's Swahili label and the details it asks for.
+ *
+ * Sending `fields: []` means "fall back to what the vertical asks", which is how an
+ * over-specified list gets undone without deleting the word and its rows.
+ */
+export async function updateCatalogWord(
+  id: string,
+  input: { nameSw?: string; fields?: CatalogField[] },
+): Promise<CatalogWord> {
+  const body: Record<string, unknown> = {};
+  if (input.nameSw !== undefined) body.nameSw = input.nameSw;
+  if (input.fields !== undefined) body.fields = input.fields.map(fieldBody);
+  const result = await getApiClient().patch<unknown>(`${CATEGORIES_PATH}${encodeURIComponent(id)}/`, body);
+  return fromApiWord(result);
+}
+
+/**
+ * Read a photo into drafts — and nothing else.
+ *
+ * `section` narrows the call to one vertical the typist may file into, which is also
+ * what limits the words the model is offered. The server keeps its own ceiling on this
+ * (a paid call each time), so a stuck capture button cannot spend a week of budget.
+ */
+export async function draftCatalogRows(input: { image: string; section?: string }): Promise<CatalogPhotoResult> {
+  const body = await getApiClient().post<Record<string, unknown>>(DRAFTS_PATH, {
+    image: input.image,
+    section: input.section ?? "",
+  });
+  const drafts = (Array.isArray(body.drafts) ? body.drafts : []).map(fromApiDraft);
+  return {
+    drafts,
+    words: (Array.isArray(body.words) ? body.words : []).map(fromApiWord),
+    readNothing: booleanOr(body.readNothing, drafts.length === 0),
+  };
+}
+
+/**
+ * The filing body for a photographed row: the word the server placed it on, plus every
+ * detail it filled and anything it read that the word does not ask for.
+ *
+ * A draft goes through the same POST as a typed row on purpose, so the cap, the audit
+ * trail and the author-cannot-approve rule apply to a model's guess exactly as they do
+ * to someone's typing.
+ */
+export function photoDraftToRowInput(draft: CatalogPhotoDraft, overrides: Partial<CatalogRowDraft> = {}): CatalogRowDraft {
+  // The word's details first, then anything else the photo answered: a value the
+  // typist edited in the form arrives through `overrides`, which wins.
+  const attributes: Record<string, string> = { ...draft.other };
+  for (const field of draft.fields) {
+    const value = (field.value ?? "").trim();
+    if (value) attributes[field.key] = value;
+  }
+  return {
+    name: overrides.name ?? draft.name,
+    brand: overrides.brand ?? draft.brand,
+    category: overrides.category ?? draft.categoryId,
+    barcode: overrides.barcode ?? draft.barcode,
+    imageUrl: overrides.imageUrl ?? "",
+    defaultWarranty: overrides.defaultWarranty ?? draft.warranty,
+    requiresImei: overrides.requiresImei ?? draft.requiresImei,
+    attributes: { ...attributes, ...(overrides.attributes ?? {}) },
+  };
 }
 
 export interface CatalogRowQuery {
