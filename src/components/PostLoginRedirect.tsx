@@ -57,12 +57,16 @@ export default function PostLoginRedirect() {
 
   const hasMerchantRole = hasActiveShop || user.roles?.includes("merchant") || user.roles?.includes("staff") || user.capabilities?.canManageBusiness || user.accountType === "merchant" || roles.length > 0;
   const hasCustomerRole = user.roles?.includes("customer") || user.capabilities?.canShop || user.accountType === "customer";
+  // The typist grant lives beside the account, not behind `is_staff`, so the redirect
+  // needs to read it here — otherwise their own login drops them on the shop side.
+  const isCatalogTypist = Boolean(user.isCatalogCurator || user.isCatalogLead);
 
   let basePath = "/explore";
   
   if (hasTestMode) {
     basePath = "/dashboard";
-  } else if (isAdmin) {
+  } else if (isAdmin || isCatalogTypist) {
+    // A curator's panel is the catalogue desk; the layout shows them that tab only.
     basePath = "/admin";
   } else if (user.defaultWorkspace === "ask" || user.accountType === "unassigned" || (hasMerchantRole && hasCustomerRole && !user.defaultWorkspace)) {
     basePath = "/workspace-selector";

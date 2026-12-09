@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { loginUser, clearError, logoutUser } from "@/store/authSlice";
-import { isSystemAdmin } from "@/lib/subscription";
+import { fetchMeOnApi } from "@/lib/api/domains/auth";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -43,19 +43,20 @@ export default function AdminLogin() {
     dispatch(clearError());
     setLocalError(null);
     try {
-      const result = await dispatch(loginUser({ email: data.email, password: data.password })).unwrap();
-      
-      // Verify if the user is an admin
-      const isAdmin = await isSystemAdmin(result.user.id);
-      
-      if (!isAdmin) {
-        // Not an admin, boot them out immediately
+      await dispatch(loginUser({ email: data.email, password: data.password })).unwrap();
+
+      // Two different jobs, one door. A platform admin (`is_staff`) may open the whole
+      // panel; a catalogue typist may open the desk and is deliberately never `is_staff`,
+      // which is exactly why a staff-only check here locks out the people the desk is for.
+      const me = await fetchMeOnApi();
+      if (!me.isStaff && !me.isCatalogCurator && !me.isCatalogLead) {
+        // Neither, so the session is ended before they see a single row.
         await dispatch(logoutUser()).unwrap();
-        setLocalError(lang === "sw" ? "Huna ruhusa ya kuingia kwenye lango hili. Hili ni kwa ajili ya wasimamizi pekee." : "Unauthorized. This portal is strictly for Twende Duka staff.");
+        setLocalError(lang === "sw" ? "Huna ruhusa ya kuingia kwenye lango hili. Hili ni kwa ajili ya wasimamizi na waandishi wa katalogu pekee." : "Unauthorized. This portal is for Twende Duka staff and catalogue typists.");
         return;
       }
 
-      // Success, navigate to admin dashboard
+      // Success — the dashboard sends a typist on to the catalogue desk.
       navigate(returnTo, { replace: true });
     } catch (err: any) {
       setLocalError(lang === "sw" ? "Barua pepe au nenosiri si sahihi." : "Invalid email or password.");

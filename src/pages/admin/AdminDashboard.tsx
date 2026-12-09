@@ -12,8 +12,9 @@ import { getAllShopsAdmin as getAllShops } from "@/lib/api/domains/shops";
 import { getGlobalAnalytics, type GlobalAnalytics } from "@/lib/analytics";
 import { formatTZS } from "@/data/mockData";
 import { useI18n } from "@/lib/i18n";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { useAppSelector } from "@/store/hooks";
 import { cn, toSafeDate } from "@/lib/utils";
 import { Loader } from "@/components/common/Loader";
 
@@ -26,6 +27,10 @@ const PLAN_COLORS: Record<string, string> = {
 
 function AdminDashboard() {
   const { t } = useI18n();
+  const me = useAppSelector((s) => s.auth.user);
+  // The overview below is built from users, payments and shops. A typist holds none of
+  // those rights, so the four calls it makes would all come back as refusals.
+  const curatorOnly = Boolean((me?.isCatalogCurator || me?.isCatalogLead) && !me?.isStaff);
   const [users, setUsers] = useState<any[]>([]);
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [shops, setShops] = useState<any[]>([]);
@@ -33,6 +38,7 @@ function AdminDashboard() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (curatorOnly) { setLoading(false); return; }
     Promise.all([
       getAllUsers().catch(() => []),
       getAllSubscriptions().catch(() => []),
@@ -46,7 +52,7 @@ function AdminDashboard() {
         setGlobalAnalytics(ga);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [curatorOnly]);
 
   const activeCount = subs.filter((s) => s.status === "active").length;
   const pendingCount = subs.filter((s) => s.status === "pending").length;
@@ -103,6 +109,10 @@ function AdminDashboard() {
       return created ? created.getTime() < cutoff : false;
     });
   }, [users, shopOwnerIds]);
+
+  // A curator's panel is the desk and nothing else: `/admin` is what they get sent to,
+  // and this is where that stops being an empty board of four refused calls.
+  if (curatorOnly) return <Navigate to="/admin/catalog" replace />;
 
   if (loading) {
     return (
