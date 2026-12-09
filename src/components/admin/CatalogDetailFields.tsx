@@ -79,25 +79,27 @@ export const CatalogDetailFields: React.FC<DetailFieldsProps> = ({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
         <Label className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
           {t("admin.catalogDetailsTitle")}
         </Label>
         {fields.length > 0 && (
-          <span className="text-[10px] text-muted-foreground">{t("admin.catalogDetailsFromWord")}</span>
+          <span className="min-w-0 truncate text-right text-[10px] text-muted-foreground">
+            {t("admin.catalogDetailsFromWord")}
+          </span>
         )}
       </div>
 
       {fields.length > 0 ? (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 [&>div]:min-w-0">
           {fields.map((field) => {
             const empty = !(values[field.key] || "").trim();
             return (
               <div key={field.key}>
                 <Label
                   htmlFor={`${idPrefix}-${field.key}`}
-                  className="mb-1 flex items-center gap-1 text-xs font-medium"
+                  className="mb-0.5 flex items-center gap-1 text-xs font-medium"
                 >
                   {fieldLabel(field)}
                   {field.required && (

@@ -714,17 +714,17 @@ export default function AdminCatalog() {
       )}
 
       <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}>
-        <DialogContent className="w-[calc(100vw-0.75rem)] max-w-2xl sm:w-auto sm:max-w-3xl">
+        <DialogContent className="w-[calc(100vw-0.5rem)] max-w-5xl gap-3 sm:gap-4">
           <DialogHeader>
             <DialogTitle>
               {editing ? t("admin.catalogFormEditTitle") : t("admin.catalogFormTitle")}
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-3.5">
+          <form onSubmit={handleSubmit} className="space-y-1.5">
             {!editing && (
-              <div className="rounded-md border border-border/60 p-2.5">
+              <div className="rounded-md border border-border/60 p-2">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium">{t("admin.catalogPhotoTitle")}</p>
+                  <p className="min-w-0 truncate text-sm font-medium">{t("admin.catalogPhotoTitle")}</p>
                   {photoBusy ? (
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <Loader size={12} />{t("admin.catalogPhotoReading")}
@@ -742,7 +742,8 @@ export default function AdminCatalog() {
                     </div>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">{t("admin.catalogPhotoHint")}</p>
+                {/* The two buttons name themselves; the longer guidance is for the wider panel. */}
+                <p className="mt-1 hidden text-xs text-muted-foreground sm:block">{t("admin.catalogPhotoHint")}</p>
                 {photoNotice && (
                   <p className="mt-1.5 text-xs text-warning" role="status">{photoNotice}</p>
                 )}
@@ -755,9 +756,11 @@ export default function AdminCatalog() {
                 )}
               </div>
             )}
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            {/* minmax(0,1fr) tracks: a plain grid-cols-2 sizes to each input's intrinsic
+                width (~190px), so two columns push past a phone panel and clip. */}
+            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 [&>div]:min-w-0">
               <div>
-                <Label htmlFor="catalog-name" className="mb-1.5 block">{t("admin.catalogFieldName")}</Label>
+                <Label htmlFor="catalog-name" className="mb-1 block">{t("admin.catalogFieldName")}</Label>
                 <Input id="catalog-name" value={draft.name} autoFocus
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   placeholder={t("admin.catalogFieldNamePlaceholder")} required />
@@ -765,7 +768,7 @@ export default function AdminCatalog() {
               </div>
 
               <div>
-                <Label htmlFor="catalog-brand" className="mb-1.5 block">{t("admin.catalogFieldBrand")}</Label>
+                <Label htmlFor="catalog-brand" className="mb-1 block">{t("admin.catalogFieldBrand")}</Label>
                 <Input id="catalog-brand" value={draft.brand}
                   onChange={(event) => setDraft({ ...draft, brand: event.target.value })}
                   placeholder={t("admin.catalogFieldBrandPlaceholder")} />
@@ -774,7 +777,7 @@ export default function AdminCatalog() {
             </div>
 
             <div>
-              <Label htmlFor="catalog-category" className="mb-1.5 block">{t("admin.catalogFieldCategory")}</Label>
+              <Label htmlFor="catalog-category" className="mb-1 block">{t("admin.catalogFieldCategory")}</Label>
               <Select value={draft.category} onValueChange={(value) => setDraft({ ...draft, category: value })}>
                 <SelectTrigger id="catalog-category">
                   <SelectValue placeholder={t("admin.catalogFieldCategoryPlaceholder")} />
@@ -800,7 +803,7 @@ export default function AdminCatalog() {
               )}
               {wordForm && (
                 <div className="mt-2 space-y-2 rounded-md border border-border/60 p-2">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>div]:min-w-0">
                     <Input aria-label={t("admin.catalogAddWordEn")} placeholder={t("admin.catalogAddWordEn")}
                       value={wordForm.name}
                       onChange={(event) => setWordForm({ ...wordForm, name: event.target.value })} />
@@ -850,58 +853,60 @@ export default function AdminCatalog() {
               idPrefix="row-detail"
             />
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 [&>div]:min-w-0">
               <div>
-                <Label htmlFor="catalog-barcode" className="mb-1.5 block">{t("admin.catalogFieldBarcode")}</Label>
+                <Label htmlFor="catalog-barcode" className="mb-1 block">{t("admin.catalogFieldBarcode")}</Label>
                 <Input id="catalog-barcode" inputMode="numeric" value={draft.barcode || ""}
                   onChange={(event) => setDraft({ ...draft, barcode: event.target.value })}
                   placeholder="6001234567899" />
                 <FormError text={errors.barcode} />
               </div>
               <div>
-                <Label htmlFor="catalog-warranty" className="mb-1.5 block">{t("admin.catalogFieldWarranty")}</Label>
+                <Label htmlFor="catalog-warranty" className="mb-1 block">{t("admin.catalogFieldWarranty")}</Label>
                 <Input id="catalog-warranty" value={draft.defaultWarranty || ""}
                   onChange={(event) => setDraft({ ...draft, defaultWarranty: event.target.value })}
                   placeholder={t("admin.catalogFieldWarrantyPlaceholder")} />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 items-start gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] items-end gap-3 [&>div]:min-w-0">
               <div>
-                <Label htmlFor="catalog-image" className="mb-1.5 block">{t("admin.catalogFieldImage")}</Label>
-                {photoDraft && (
-                  <div className="mb-2 flex items-center gap-2.5">
-                    <img src={photoDraft.dataUrl} alt="" className="h-12 w-12 shrink-0 rounded-md border object-cover" />
-                    <div className="flex flex-1 items-center justify-between gap-3 rounded-md border border-border/60 px-2.5 py-1.5">
-                      <Label htmlFor="catalog-attach" className="cursor-pointer text-xs">
-                        {t("admin.catalogPhotoAttach")}
-                      </Label>
-                      <Switch id="catalog-attach" checked={attachPhoto} onCheckedChange={setAttachPhoto} />
-                    </div>
-                  </div>
-                )}
+                <Label htmlFor="catalog-image" className="mb-1 block">{t("admin.catalogFieldImage")}</Label>
                 <Input id="catalog-image" value={draft.imageUrl || ""}
                   onChange={(event) => setDraft({ ...draft, imageUrl: event.target.value })}
                   placeholder="https://…" />
                 <FormError text={errors.imageUrl} />
               </div>
 
-              {/* Nudged past the image field's label so both boxes start on the same line. */}
-              <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5 sm:mt-[26px]">
-                <Label htmlFor="catalog-imei" className="cursor-pointer text-sm">
-                  {t("admin.catalogFieldImei")}
-                  <span className="block text-xs font-normal text-muted-foreground">
+              {/* Same height as the input beside it, so the two cells sit on one line. */}
+              <div>
+                <Label htmlFor="catalog-imei" className="mb-1 block">{t("admin.catalogFieldImei")}</Label>
+                <div className="flex h-10 items-center gap-2 rounded-md border border-border/60 px-2.5">
+                  <Switch id="catalog-imei" className="shrink-0" checked={draft.requiresImei}
+                    onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
+                  <span className="truncate text-[11px] leading-tight text-muted-foreground">
                     {t("admin.catalogFieldImeiHint")}
                   </span>
-                </Label>
-                <Switch id="catalog-imei" className="shrink-0" checked={draft.requiresImei}
-                  onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
+                </div>
               </div>
             </div>
 
-            <p className="text-xs text-muted-foreground">{t("admin.catalogFormFootnote")}</p>
+            {photoDraft && (
+              <div className="flex items-center gap-2.5">
+                <img src={photoDraft.dataUrl} alt="" className="h-10 w-10 shrink-0 rounded-md border object-cover" />
+                <div className="flex flex-1 items-center justify-between gap-3 rounded-md border border-border/60 px-2.5 py-1">
+                  <Label htmlFor="catalog-attach" className="cursor-pointer text-xs">
+                    {t("admin.catalogPhotoAttach")}
+                  </Label>
+                  <Switch id="catalog-attach" checked={attachPhoto} onCheckedChange={setAttachPhoto} />
+                </div>
+              </div>
+            )}
 
-            <div className="sticky -bottom-4 -mx-4 flex items-center gap-2 border-t border-border/60 bg-background/95 px-4 py-2.5 backdrop-blur sm:-mx-6 sm:justify-end sm:px-6">
+            {/* The submit button already reads "Tuma kwa Idhini", so this explanation waits for the wider panel. */}
+            <p className="hidden text-xs text-muted-foreground sm:block">{t("admin.catalogFormFootnote")}</p>
+
+            <div className="sticky -bottom-4 -mx-4 flex items-center gap-2 border-t border-border/60 bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:justify-end sm:px-6">
               <Button type="button" variant="ghost" onClick={closeDialog} className="shrink-0">
                 {t("admin.catalogCancel")}
               </Button>

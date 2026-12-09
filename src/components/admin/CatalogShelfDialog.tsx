@@ -285,7 +285,7 @@ export const CatalogShelfDialog: React.FC<CatalogShelfDialogProps> = ({
                         aria-label={t("admin.catalogFieldName")}
                         onChange={(event) => patchItem(item.key, { name: event.target.value })}
                       />
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>div]:min-w-0">
                         <Select value={item.categoryId} disabled={Boolean(item.filed) || submitting}
                           onValueChange={(value) => patchItem(item.key, { categoryId: value })}>
                           <SelectTrigger className="h-9" aria-label={t("admin.catalogFieldCategory")}>
@@ -327,7 +327,7 @@ export const CatalogShelfDialog: React.FC<CatalogShelfDialogProps> = ({
 
                       {item.expanded && !item.filed && (
                         <div className="space-y-2.5 rounded-md border border-border/60 p-2">
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>div]:min-w-0">
                             <Input className="h-8" value={item.barcode} inputMode="numeric"
                               placeholder={t("admin.catalogFieldBarcode")} aria-label={t("admin.catalogFieldBarcode")}
                               onChange={(event) => patchItem(item.key, { barcode: event.target.value })} />
@@ -381,7 +381,7 @@ export const CatalogShelfDialog: React.FC<CatalogShelfDialogProps> = ({
             })}
           </div>
 
-          <div className="sticky bottom-0 flex items-center justify-between gap-2 bg-background/95 pt-2 backdrop-blur">
+          <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 bg-background/95 pt-2 backdrop-blur">
             <span className="text-xs text-muted-foreground">
               {picked.length} {t("admin.catalogShelfSelected")}
             </span>
