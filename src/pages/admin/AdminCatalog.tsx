@@ -714,13 +714,13 @@ export default function AdminCatalog() {
       )}
 
       <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}>
-        <DialogContent className="max-w-lg w-[calc(100vw-1.5rem)] sm:w-auto">
+        <DialogContent className="w-[calc(100vw-0.75rem)] max-w-2xl sm:w-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>
               {editing ? t("admin.catalogFormEditTitle") : t("admin.catalogFormTitle")}
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4 mt-1">
+          <form onSubmit={handleSubmit} className="space-y-3.5">
             {!editing && (
               <div className="rounded-md border border-border/60 p-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -755,20 +755,22 @@ export default function AdminCatalog() {
                 )}
               </div>
             )}
-            <div>
-              <Label htmlFor="catalog-name" className="mb-1.5 block">{t("admin.catalogFieldName")}</Label>
-              <Input id="catalog-name" value={draft.name} autoFocus
-                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                placeholder={t("admin.catalogFieldNamePlaceholder")} required />
-              <FormError text={errors.name} />
-            </div>
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="catalog-name" className="mb-1.5 block">{t("admin.catalogFieldName")}</Label>
+                <Input id="catalog-name" value={draft.name} autoFocus
+                  onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                  placeholder={t("admin.catalogFieldNamePlaceholder")} required />
+                <FormError text={errors.name} />
+              </div>
 
-            <div>
-              <Label htmlFor="catalog-brand" className="mb-1.5 block">{t("admin.catalogFieldBrand")}</Label>
-              <Input id="catalog-brand" value={draft.brand}
-                onChange={(event) => setDraft({ ...draft, brand: event.target.value })}
-                placeholder={t("admin.catalogFieldBrandPlaceholder")} />
-              <FormError text={errors.brand} />
+              <div>
+                <Label htmlFor="catalog-brand" className="mb-1.5 block">{t("admin.catalogFieldBrand")}</Label>
+                <Input id="catalog-brand" value={draft.brand}
+                  onChange={(event) => setDraft({ ...draft, brand: event.target.value })}
+                  placeholder={t("admin.catalogFieldBrandPlaceholder")} />
+                <FormError text={errors.brand} />
+              </div>
             </div>
 
             <div>
@@ -864,45 +866,49 @@ export default function AdminCatalog() {
               </div>
             </div>
 
-            <div>
-              <Label htmlFor="catalog-image" className="mb-1.5 block">{t("admin.catalogFieldImage")}</Label>
-              {photoDraft && (
-                <div className="mb-2 flex items-center gap-2.5">
-                  <img src={photoDraft.dataUrl} alt="" className="h-12 w-12 shrink-0 rounded-md border object-cover" />
-                  <div className="flex flex-1 items-center justify-between gap-3 rounded-md border border-border/60 px-2.5 py-1.5">
-                    <Label htmlFor="catalog-attach" className="cursor-pointer text-xs">
-                      {t("admin.catalogPhotoAttach")}
-                    </Label>
-                    <Switch id="catalog-attach" checked={attachPhoto} onCheckedChange={setAttachPhoto} />
+            <div className="grid grid-cols-1 items-start gap-3.5 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="catalog-image" className="mb-1.5 block">{t("admin.catalogFieldImage")}</Label>
+                {photoDraft && (
+                  <div className="mb-2 flex items-center gap-2.5">
+                    <img src={photoDraft.dataUrl} alt="" className="h-12 w-12 shrink-0 rounded-md border object-cover" />
+                    <div className="flex flex-1 items-center justify-between gap-3 rounded-md border border-border/60 px-2.5 py-1.5">
+                      <Label htmlFor="catalog-attach" className="cursor-pointer text-xs">
+                        {t("admin.catalogPhotoAttach")}
+                      </Label>
+                      <Switch id="catalog-attach" checked={attachPhoto} onCheckedChange={setAttachPhoto} />
+                    </div>
                   </div>
-                </div>
-              )}
-              <Input id="catalog-image" value={draft.imageUrl || ""}
-                onChange={(event) => setDraft({ ...draft, imageUrl: event.target.value })}
-                placeholder="https://…" />
-              <FormError text={errors.imageUrl} />
-            </div>
+                )}
+                <Input id="catalog-image" value={draft.imageUrl || ""}
+                  onChange={(event) => setDraft({ ...draft, imageUrl: event.target.value })}
+                  placeholder="https://…" />
+                <FormError text={errors.imageUrl} />
+              </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5">
-              <Label htmlFor="catalog-imei" className="cursor-pointer text-sm">
-                {t("admin.catalogFieldImei")}
-                <span className="block text-xs font-normal text-muted-foreground">
-                  {t("admin.catalogFieldImeiHint")}
-                </span>
-              </Label>
-              <Switch id="catalog-imei" checked={draft.requiresImei}
-                onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
+              {/* Nudged past the image field's label so both boxes start on the same line. */}
+              <div className="flex items-center justify-between gap-3 rounded-md border border-border/60 px-3 py-2.5 sm:mt-[26px]">
+                <Label htmlFor="catalog-imei" className="cursor-pointer text-sm">
+                  {t("admin.catalogFieldImei")}
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    {t("admin.catalogFieldImeiHint")}
+                  </span>
+                </Label>
+                <Switch id="catalog-imei" className="shrink-0" checked={draft.requiresImei}
+                  onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
+              </div>
             </div>
 
             <p className="text-xs text-muted-foreground">{t("admin.catalogFormFootnote")}</p>
 
-            <div className="flex gap-2">
-              <Button type="submit" className="flex-1" disabled={saving || !draft.name.trim() || !draft.category}>
+            <div className="sticky -bottom-4 -mx-4 flex items-center gap-2 border-t border-border/60 bg-background/95 px-4 py-2.5 backdrop-blur sm:-mx-6 sm:justify-end sm:px-6">
+              <Button type="button" variant="ghost" onClick={closeDialog} className="shrink-0">
+                {t("admin.catalogCancel")}
+              </Button>
+              <Button type="submit" className="flex-1 sm:flex-none"
+                disabled={saving || !draft.name.trim() || !draft.category}>
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
                 {editing ? t("admin.catalogSave") : t("admin.catalogFile")}
-              </Button>
-              <Button type="button" variant="ghost" onClick={closeDialog}>
-                {t("admin.catalogCancel")}
               </Button>
             </div>
           </form>
