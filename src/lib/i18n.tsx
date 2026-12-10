@@ -1110,6 +1110,7 @@ const translations = {
   "admin.catalogFormFootnote": { sw: "Bidhaa mpya huja kwa hali ya \"Inasubiri Idhini\" — haitaonekana kwa wafanyabiashara hadi kiongozi aidhinisha.", en: "A new product arrives as \"Awaiting Approval\" — merchants cannot see it until a lead approves it." },
   "admin.catalogFieldName": { sw: "Jina la Bidhaa", en: "Product Name" },
   "admin.catalogFieldNamePlaceholder": { sw: "Mfano: Sunco 5L", en: "e.g. Sunco 5L" },
+  "admin.catalogNameSizeHint": { sw: "Kundi hili lina saizi — iandike kwenye jina: \"Bata ya Kamba UK8\".", en: "This shelf is stocked by size — write it in the name: \"Bata ya Kamba UK8\"." },
   "admin.catalogFieldBrand": { sw: "Chapa", en: "Brand" },
   "admin.catalogFieldBrandPlaceholder": { sw: "Mfano: Honeywell", en: "e.g. Honeywell" },
   "admin.catalogFieldCategory": { sw: "Kundi", en: "Category" },

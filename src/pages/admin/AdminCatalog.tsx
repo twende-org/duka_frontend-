@@ -520,6 +520,9 @@ export default function AdminCatalog() {
   // The details the form asks for follow this pick, because the word — not the
   // vertical — is what decides which shelf a merchant's product lands on.
   const pickedWord = words.find((word) => word.id === draft.category);
+  // A row is known by brand + name, so on a shelf that carries a size the size has to be
+  // in the name or the second one is refused as a duplicate of the first.
+  const sizeTracked = (pickedWord?.fields ?? []).some((field) => field.key === "size");
   const pendingCount = section?.pending ?? 0;
   const from = rows.length ? (page - 1) * PAGE_SIZE + 1 : 0;
   const to = (page - 1) * PAGE_SIZE + rows.length;
@@ -764,6 +767,11 @@ export default function AdminCatalog() {
                 <Input id="catalog-name" value={draft.name} autoFocus
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   placeholder={t("admin.catalogFieldNamePlaceholder")} required />
+                {sizeTracked && (
+                  <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
+                    {t("admin.catalogNameSizeHint")}
+                  </p>
+                )}
                 <FormError text={errors.name} />
               </div>
 
