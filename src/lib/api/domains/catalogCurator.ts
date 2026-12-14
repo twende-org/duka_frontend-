@@ -71,7 +71,8 @@ export interface CatalogField {
   required: boolean;
   /** What kind of answer the shelf wants; absent or unknown reads as plain text. */
   type?: CatalogFieldType;
-  /** The unit a measure is counted in, or the one a unit answer defaults to. */
+  /** The unit a `measure` prints beside the box. A `unit` answer needs none of its own:
+   * its picker is this whole list, so the key only carries meaning onto `measure`. */
   unit?: string;
   /** The words a choice offers, in the language the desk works in. */
   options?: string[];

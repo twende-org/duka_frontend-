@@ -11,12 +11,14 @@
  * worse than an honest gap for the lead to see.
  */
 import { useState } from "react";
-import { Check, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import type { CatalogField } from "@/lib/api/domains/catalogCurator";
+import {
+  FIELD_TYPES, type CatalogField, type CatalogFieldType,
+} from "@/lib/api/domains/catalogCurator";
 import type { TranslationKey } from "@/lib/i18n";
 import { matchUnitByName, UNITS } from "@/lib/units";
 import { cn } from "@/lib/utils";
@@ -26,6 +28,34 @@ export type TFunction = (key: TranslationKey) => string;
 
 /** Mirrors the server's ceiling, so a lead hits the button limit before a refusal. */
 const MAX_WORDS_FIELDS_SHOWN = 16;
+
+/**
+ * The other ceilings a lead's shape runs into, from `apps/products/catalog_fields.py`.
+ *
+ * They are here because the server forgives instead of refusing: a fourteenth choice, a
+ * fourth required flag or a unit outside the POS's list is quietly dropped. A lead who is
+ * never told has configured a shelf that does not exist.
+ */
+const OPTIONS_MAX = 12;
+const OPTION_MAX = 40;
+const HINT_MAX = 90;
+const REQUIRED_MAX = 3;
+
+/** What a shape is called on the desk, in the words a typist will meet on the form. */
+const TYPE_KEYS: Record<CatalogFieldType, TranslationKey> = {
+  text: "admin.catalogWordTypeText",
+  measure: "admin.catalogWordTypeMeasure",
+  number: "admin.catalogWordTypeNumber",
+  unit: "admin.catalogWordTypeUnit",
+  choice: "admin.catalogWordTypeChoice",
+  yesno: "admin.catalogWordTypeYesNo",
+  date: "admin.catalogWordTypeDate",
+};
+
+/** Which extra keys one shape can actually use — the rest are cleared on switch. */
+const SHAPE_KEYS: Record<CatalogFieldType, ReadonlyArray<"unit" | "options">> = {
+  text: [], measure: ["unit"], number: [], unit: [], choice: ["options"], yesno: [], date: [],
+};
 
 /**
  * Which keyboard a phone offers. A hint and nothing more: it restricts no keystroke,
@@ -450,6 +480,154 @@ export const CatalogDetailFields: React.FC<DetailFieldsProps> = ({
   );
 };
 
+/**
+ * What a typist will actually meet, so the pill reads as a consequence rather than a
+ * setting: "Kipimo · litre" tells a lead the box prints the unit, "Machaguo (2)" that two
+ * words are offered. A choice with none is the flattened case, and says so in the panel.
+ */
+function shapeSummary(field: CatalogField, t: TFunction): string {
+  const type = field.type ?? "text";
+  const name = t(TYPE_KEYS[type]);
+  if (type === "measure") return field.unit ? `${name} · ${field.unit}` : name;
+  if (type === "choice") return `${name} (${(field.options ?? []).length})`;
+  return name;
+}
+
+/**
+ * Switching shape also drops the keys the new one cannot use.
+ *
+ * Left in place they would ride back out on save and come alive again the next time the
+ * row was set to `measure` or `choice`, which reads as a shelf remembering answers to a
+ * question that was never asked.
+ */
+function shapePatch(type: CatalogFieldType): Partial<CatalogField> {
+  const kept = SHAPE_KEYS[type];
+  return {
+    type,
+    ...(kept.includes("unit") ? {} : { unit: "" }),
+    ...(kept.includes("options") ? {} : { options: [] }),
+  };
+}
+
+/** The server keeps the first of a repeated key and drops the rest. */
+function duplicatedKeys(rows: CatalogField[]): string[] {
+  const seen = new Set<string>();
+  const dupes = new Set<string>();
+  for (const field of rows) {
+    const key = field.key.trim().toLowerCase();
+    if (!key) continue;
+    if (seen.has(key)) dupes.add(key);
+    else seen.add(key);
+  }
+  return [...dupes];
+}
+
+/** Tap to set, tap again to take back off, so an over-specified shelf is undoable here. */
+const PillGroup: React.FC<{
+  options: ReadonlyArray<string>;
+  value: string;
+  labelOf: (option: string) => string;
+  onPick: (next: string) => void;
+}> = ({ options, value, labelOf, onPick }) => (
+  <div className="flex flex-wrap gap-1">
+    {options.map((option) => {
+      const active = option === value;
+      return (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={active}
+          onClick={() => onPick(active ? "" : option)}
+          className={cn(
+            "h-7 min-w-[52px] rounded-full border px-2 text-[11px]",
+            active
+              ? "border-primary bg-primary font-medium text-primary-foreground"
+              : "border-border bg-background text-muted-foreground",
+          )}
+        >
+          {labelOf(option)}
+        </button>
+      );
+    })}
+  </div>
+);
+
+/**
+ * A lead's choice list: tap a word to drop it, type to add one.
+ *
+ * Bounded by the same caps the server applies, and case-insensitive on purpose — "Bottle"
+ * beside "bottle" is one word a photo cannot match twice, and `normalize_fields` would
+ * quietly keep only the first.
+ */
+const OptionChips: React.FC<{
+  options: string[];
+  onChange: (next: string[]) => void;
+  t: TFunction;
+}> = ({ options, onChange, t }) => {
+  const [draft, setDraft] = useState("");
+  const word = draft.trim();
+  const full = options.length >= OPTIONS_MAX;
+  const repeat = options.some((option) => option.toLowerCase() === word.toLowerCase());
+
+  function commit() {
+    if (!word || full || repeat) return;
+    onChange([...options, word.slice(0, OPTION_MAX)]);
+    setDraft("");
+  }
+
+  return (
+    <div className="space-y-1">
+      {options.length > 0 ? (
+        <div className="flex flex-wrap gap-1">
+          {options.map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => onChange(options.filter((item) => item !== option))}
+              aria-label={`${t("admin.catalogWordFieldsDropOption")}: ${option}`}
+              className="flex h-7 items-center gap-1 rounded-full border border-primary/40 bg-primary/10 pl-2.5 pr-1.5 text-[11px] font-medium"
+            >
+              {option}
+              <X className="h-3 w-3 text-muted-foreground" />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-[10px] text-warning">{t("admin.catalogWordFieldsNoOptions")}</p>
+      )}
+      <div className="flex items-center gap-1.5">
+        <Input
+          className="h-7 min-w-0 flex-1 text-[11px]"
+          value={draft}
+          disabled={full}
+          maxLength={OPTION_MAX}
+          placeholder={t("admin.catalogWordFieldsOptionNew")}
+          aria-label={t("admin.catalogWordFieldsOptionNew")}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+            }
+          }}
+        />
+        <Button
+          type="button"
+          size="icon"
+          variant="outline"
+          className="h-7 w-7 shrink-0"
+          onClick={commit}
+          disabled={full || !word || repeat}
+          aria-label={t("admin.catalogWordFieldsAddOption")}
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      {full && <p className="text-[10px] text-warning">{t("admin.catalogWordFieldsOptionsMax")}</p>}
+    </div>
+  );
+};
+
 interface WordFieldsEditorProps {
   wordName: string;
   initial: CatalogField[];
@@ -468,21 +646,39 @@ interface WordFieldsEditorProps {
  * Keys are shown because they are what lands on every merchant's product row; the two
  * labels are what a person reads. Saving an empty list means "use the vertical's
  * default", so an over-specified shelf can be undone without losing the word.
+ *
+ * The shape lives here too, because the form a typist types into is built from it and
+ * nowhere else. Before this panel a lead could only set the labels, which meant the
+ * moment one spelling was corrected the row went back to a bare text box.
  */
 export const CatalogWordFieldsEditor: React.FC<WordFieldsEditorProps> = ({
   wordName, initial, ownFields, onSave, onReset, onCancel, t, busy,
 }) => {
   const [rows, setRows] = useState<CatalogField[]>(initial.map((field) => ({ ...field })));
+  // One shape panel at a time: a lead retunes a question, closes it, moves on — and the
+  // list stays scannable on a phone instead of turning into sixteen open drawers.
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
 
   function patchAt(index: number, patch: Partial<CatalogField>) {
     setRows((prev) => prev.map((field, i) => (i === index ? { ...field, ...patch } : field)));
   }
 
   function addRow() {
+    setOpenIndex(rows.length);
     setRows((prev) => [...prev, { key: "", sw: "", en: "", required: false }]);
   }
 
+  function dropRow(index: number) {
+    setRows((prev) => prev.filter((_, i) => i !== index));
+    setOpenIndex((prev) => {
+      if (prev === null || prev === index) return null;
+      return prev > index ? prev - 1 : prev;
+    });
+  }
+
   const usable = rows.filter((field) => field.key.trim());
+  const dupes = duplicatedKeys(rows);
+  const requiredCount = rows.filter((field) => field.required).length;
 
   return (
     <div className="mt-2 space-y-2 rounded-md border border-primary/30 bg-primary/5 p-2.5">
@@ -500,48 +696,155 @@ export const CatalogWordFieldsEditor: React.FC<WordFieldsEditorProps> = ({
       )}
 
       <div className="space-y-1.5">
-        {rows.map((field, index) => (
-          <div key={`${field.key}-${index}`} className="flex items-center gap-1.5">
-            <Input
-              className="h-8 w-[84px] shrink-0 font-mono text-[11px]"
-              value={field.key}
-              maxLength={40}
-              placeholder={t("admin.catalogWordFieldsKey")}
-              aria-label={t("admin.catalogWordFieldsKey")}
-              onChange={(event) => patchAt(index, { key: event.target.value.toLowerCase().replace(/\s+/g, "_") })}
-            />
-            <Input
-              className="h-8 min-w-0 flex-1"
-              value={field.sw}
-              maxLength={60}
-              placeholder={t("admin.catalogWordFieldsSw")}
-              aria-label={t("admin.catalogWordFieldsSw")}
-              onChange={(event) => patchAt(index, { sw: event.target.value })}
-            />
-            <Input
-              className="hidden h-8 min-w-0 flex-1 sm:block"
-              value={field.en}
-              maxLength={60}
-              placeholder={t("admin.catalogWordFieldsEn")}
-              aria-label={t("admin.catalogWordFieldsEn")}
-              onChange={(event) => patchAt(index, { en: event.target.value })}
-            />
-            <div className="flex shrink-0 items-center gap-1" title={t("admin.catalogDetailsRequired")}>
-              <Switch
-                className="h-4 w-7"
-                checked={field.required}
-                onCheckedChange={(value) => patchAt(index, { required: value })}
-                aria-label={t("admin.catalogDetailsRequired")}
-              />
+        {rows.map((field, index) => {
+          const open = openIndex === index;
+          const type = field.type ?? "text";
+          const needsAttention = type === "measure" ? !field.unit : type === "choice" && !(field.options?.length);
+          return (
+            <div key={index} className="rounded-md border border-primary/20 bg-background/70 p-1.5">
+              <div className="flex items-center gap-1.5">
+                <Input
+                  className="h-8 w-[92px] shrink-0 font-mono text-[11px]"
+                  value={field.key}
+                  maxLength={40}
+                  placeholder={t("admin.catalogWordFieldsKey")}
+                  aria-label={t("admin.catalogWordFieldsKey")}
+                  onChange={(event) => patchAt(index, { key: event.target.value.toLowerCase().replace(/\s+/g, "_") })}
+                />
+                <button
+                  type="button"
+                  onClick={() => setOpenIndex(open ? null : index)}
+                  aria-expanded={open}
+                  aria-label={`${t("admin.catalogWordFieldsShape")}: ${shapeSummary(field, t)}`}
+                  className={cn(
+                    "flex h-8 min-w-0 flex-1 items-center justify-between gap-1 rounded-full border px-2.5 text-[11px]",
+                    needsAttention
+                      ? "border-warning/60 text-warning"
+                      : type === "text"
+                        ? "border-border text-muted-foreground"
+                        : "border-primary/50 font-medium text-foreground",
+                  )}
+                >
+                  <span className="truncate">{shapeSummary(field, t)}</span>
+                  <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", open && "rotate-180")} />
+                </button>
+                <div className="flex shrink-0 items-center gap-0.5" title={t("admin.catalogDetailsRequired")}>
+                  {/* The same mark the typist's form puts on a question it will not accept
+                      blank for, so the toggle means the same thing on both halves. */}
+                  <span className="text-[11px] font-bold text-muted-foreground">
+                    {t("admin.catalogDetailsRequiredShort")}
+                  </span>
+                  <Switch
+                    className="h-4 w-7"
+                    checked={field.required}
+                    onCheckedChange={(value) => patchAt(index, { required: value })}
+                    aria-label={t("admin.catalogDetailsRequired")}
+                  />
+                </div>
+                <button type="button" onClick={() => dropRow(index)}
+                  aria-label={t("admin.catalogWordFieldsDrop")}
+                  className="shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <Input
+                  className="h-8 min-w-0"
+                  value={field.sw}
+                  maxLength={60}
+                  placeholder={t("admin.catalogWordFieldsSw")}
+                  aria-label={t("admin.catalogWordFieldsSw")}
+                  onChange={(event) => patchAt(index, { sw: event.target.value })}
+                />
+                <Input
+                  className="h-8 min-w-0"
+                  value={field.en}
+                  maxLength={60}
+                  placeholder={t("admin.catalogWordFieldsEn")}
+                  aria-label={t("admin.catalogWordFieldsEn")}
+                  onChange={(event) => patchAt(index, { en: event.target.value })}
+                />
+              </div>
+
+              {open && (
+                <div className="mt-1.5 space-y-2 border-t border-primary/20 pt-1.5">
+                  <div>
+                    <p className="mb-1 text-[10px] font-medium text-muted-foreground">
+                      {t("admin.catalogWordFieldsType")}
+                    </p>
+                    <PillGroup
+                      options={FIELD_TYPES}
+                      value={type}
+                      labelOf={(option) => t(TYPE_KEYS[option as CatalogFieldType])}
+                      onPick={(next) => patchAt(index, shapePatch((next || "text") as CatalogFieldType))}
+                    />
+                  </div>
+
+                  {type === "measure" && (
+                    <div>
+                      <p className="mb-1 text-[10px] font-medium text-muted-foreground">
+                        {t("admin.catalogWordFieldsUnit")}
+                      </p>
+                      <PillGroup
+                        options={UNITS}
+                        value={field.unit ?? ""}
+                        labelOf={(option) => option}
+                        onPick={(next) => patchAt(index, { unit: next })}
+                      />
+                      <p className="mt-1 text-[10px] text-muted-foreground">
+                        {t("admin.catalogWordFieldsUnitNote")}
+                      </p>
+                    </div>
+                  )}
+
+                  {type === "unit" && (
+                    <p className="text-[10px] text-muted-foreground">
+                      {t("admin.catalogWordFieldsUnitNote")}
+                    </p>
+                  )}
+
+                  {type === "choice" && (
+                    <div>
+                      <p className="mb-1 text-[10px] font-medium text-muted-foreground">
+                        {t("admin.catalogWordFieldsOptions")}
+                      </p>
+                      <OptionChips
+                        options={field.options ?? []}
+                        onChange={(options) => patchAt(index, { options })}
+                        t={t}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="mb-1 text-[10px] font-medium text-muted-foreground">
+                      {t("admin.catalogWordFieldsHint")}
+                    </p>
+                    <Input
+                      className="h-8 min-w-0 text-[11px]"
+                      value={field.hint ?? ""}
+                      maxLength={HINT_MAX}
+                      aria-label={t("admin.catalogWordFieldsHint")}
+                      onChange={(event) => patchAt(index, { hint: event.target.value })}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
-            <button type="button" onClick={() => setRows((prev) => prev.filter((_, i) => i !== index))}
-              aria-label={t("admin.catalogWordFieldsDrop")}
-              className="shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
+
+      {dupes.length > 0 && (
+        <p className="text-[11px] text-destructive">
+          {t("admin.catalogWordFieldsDupeKeys")}{" "}
+          <span className="font-mono">{dupes.join(", ")}</span>
+        </p>
+      )}
+      {requiredCount > REQUIRED_MAX && (
+        <p className="text-[11px] text-warning">{t("admin.catalogWordFieldsRequiredMax")}</p>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={addRow}

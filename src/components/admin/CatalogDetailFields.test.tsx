@@ -26,6 +26,9 @@ const shaped: CatalogField[] = [
 
 const [volumeMeasure, packChoice] = shaped;
 
+/** A question no one has shaped yet — the state every shelf on production is in today. */
+const originText: CatalogField = { key: "origin", sw: "Chimbuko", en: "Origin", required: false };
+
 describe("CatalogWordFieldsEditor", () => {
   it("sends the shape back untouched when a lead edits only the labels", () => {
     const onSave = vi.fn();
@@ -47,6 +50,132 @@ describe("CatalogWordFieldsEditor", () => {
       expect.objectContaining({ key: "pack_type", type: "choice",
         options: ["Bottle", "Sachet"] }),
     ]);
+  });
+
+  it("hands the shelf the shape a lead taps, with a keyboard a phone can use", () => {
+    const onSave = vi.fn();
+    render(
+      <CatalogWordFieldsEditor
+        wordName="Cooking Oil" initial={[packChoice]} ownFields
+        onSave={onSave} onReset={vi.fn()} onCancel={vi.fn()} t={t}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^admin.catalogWordFieldsShape/ }));
+    fireEvent.click(screen.getByRole("button", { name: "admin.catalogWordTypeDate" }));
+    fireEvent.click(screen.getByText("admin.catalogWordFieldsSave"));
+
+    // The date shape buys the phone's wheel and needs no list of its own.
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({ key: "pack_type", type: "date" }),
+    ]);
+  });
+
+  it("drops the keys a new shape cannot use", () => {
+    const onSave = vi.fn();
+    render(
+      <CatalogWordFieldsEditor
+        wordName="Cooking Oil" initial={shaped} ownFields
+        onSave={onSave} onReset={vi.fn()} onCancel={vi.fn()} t={t}
+      />,
+    );
+    const [volumeRow, packRow] = screen.getAllByRole("button", { name: /^admin.catalogWordFieldsShape/ });
+
+    fireEvent.click(volumeRow);
+    fireEvent.click(screen.getByRole("button", { name: "admin.catalogWordTypeChoice" }));
+    fireEvent.click(packRow);
+    fireEvent.click(screen.getByRole("button", { name: "admin.catalogWordTypeMeasure" }));
+    fireEvent.click(screen.getByText("admin.catalogWordFieldsSave"));
+
+    const saved = onSave.mock.calls[0][0] as CatalogField[];
+    // "litre" was printed because the shape was a measure, and the two words were a choice's
+    // list. Left on the row they wake up again the next time the question is set back to that
+    // shape, so a shelf ends up answering a question nobody asked.
+    expect(saved[0]).toMatchObject({ key: "volume", type: "choice", unit: "" });
+    expect(saved[0].options ?? []).toEqual([]);
+    expect(saved[1]).toMatchObject({ key: "pack_type", type: "measure", options: [] });
+  });
+
+  it("lets a lead move a measure only onto the units the till already knows", () => {
+    const onSave = vi.fn();
+    render(
+      <CatalogWordFieldsEditor
+        wordName="Cooking Oil" initial={shaped} ownFields
+        onSave={onSave} onReset={vi.fn()} onCancel={vi.fn()} t={t}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: /^admin.catalogWordFieldsShape/ })[0]);
+    // A unit a lead could type is a unit the merchant's form renders as a blank dropdown.
+    expect(screen.queryByRole("textbox", { name: /admin.catalogWordFieldsUnit/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "ctn" }));
+    fireEvent.click(screen.getByText("admin.catalogWordFieldsSave"));
+
+    const [volume] = onSave.mock.calls[0][0] as CatalogField[];
+    expect(volume).toMatchObject({ type: "measure", unit: "ctn" });
+  });
+
+  it("will not add a choice word the shelf already says", () => {
+    render(
+      <CatalogWordFieldsEditor
+        wordName="Cooking Oil" initial={[packChoice]} ownFields
+        onSave={vi.fn()} onReset={vi.fn()} onCancel={vi.fn()} t={t}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^admin.catalogWordFieldsShape/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "admin.catalogWordFieldsOptionNew" }), {
+      target: { value: "bottle" },
+    });
+
+    // Two spellings of one word is how a shelf ends up with a picker nobody can match.
+    expect(screen.getByRole("button", { name: "admin.catalogWordFieldsAddOption" })).toBeDisabled();
+  });
+
+  it("says so when two questions share one name", () => {
+    render(
+      <CatalogWordFieldsEditor
+        wordName="Cooking Oil"
+        initial={[packChoice, { ...packChoice, sw: "Kifurushi" }]}
+        ownFields onSave={vi.fn()} onReset={vi.fn()} onCancel={vi.fn()} t={t}
+      />,
+    );
+    expect(screen.getByText(/admin.catalogWordFieldsDupeKeys/)).toBeInTheDocument();
+  });
+
+  it("opens the shape panel on a question a lead has just added", () => {
+    render(
+      <CatalogWordFieldsEditor
+        wordName="Cooking Oil" initial={[packChoice]} ownFields
+        onSave={vi.fn()} onReset={vi.fn()} onCancel={vi.fn()} t={t}
+      />,
+    );
+    fireEvent.click(screen.getByText("admin.catalogWordFieldsAdd"));
+    expect(screen.getAllByRole("button", { name: /^admin.catalogWordFieldsShape/ })[1])
+      .toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "admin.catalogWordTypeMeasure" })).toBeInTheDocument();
+  });
+
+  it("carries a lead's example down to the typist's box", () => {
+    const onSave = vi.fn();
+    const editor = render(
+      <CatalogWordFieldsEditor
+        wordName="Cooking Oil" initial={[originText]} ownFields
+        onSave={onSave} onReset={vi.fn()} onCancel={vi.fn()} t={t}
+      />,
+    );
+    // Untouched, an unshaped question reads as plain text rather than a half-set shape.
+    expect(screen.getByRole("button", { name: /^admin.catalogWordFieldsShape/ }))
+      .toHaveTextContent("admin.catalogWordTypeText");
+
+    fireEvent.click(screen.getByRole("button", { name: /^admin.catalogWordFieldsShape/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "admin.catalogWordFieldsHint" }), {
+      target: { value: "kartoni: 24 x 500ml" },
+    });
+    fireEvent.click(screen.getByText("admin.catalogWordFieldsSave"));
+    const fields = onSave.mock.calls[0][0] as CatalogField[];
+    editor.unmount();
+
+    render(<CatalogDetailFields fields={fields} values={{}} onChange={vi.fn()} t={t} />);
+    expect(screen.getByRole("textbox", { name: /Chimbuko/ }))
+      .toHaveAttribute("placeholder", "kartoni: 24 x 500ml");
   });
 });
 

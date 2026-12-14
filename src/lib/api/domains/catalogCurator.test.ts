@@ -240,6 +240,19 @@ describe("shelf words and their details", () => {
     ]);
   });
 
+  it("sends nothing for a shape key the lead took back off", async () => {
+    probe.respond = { status: 200, body: { id: "w-1", name: "Cooking Oil", fields: [] } };
+    // Switching a question off `measure` clears the unit to "" in the desk's own state; the
+    // wire has to carry no unit at all, or the shelf keeps one nothing displays.
+    await updateCatalogWord("w-1", {
+      fields: [{ key: "volume", sw: "Kiasi", en: "Volume", required: false,
+        type: "choice", unit: "", options: [], hint: "" }],
+    });
+    expect(JSON.parse(probe.requests[0].body!).fields).toEqual([
+      { key: "volume", sw: "Kiasi", en: "Volume", required: false, type: "choice" },
+    ]);
+  });
+
   it("sends an empty list as the way to fall back to the vertical", async () => {
     await updateCatalogWord("w-1", { fields: [] });
     expect(JSON.parse(probe.requests[0].body!)).toEqual({ fields: [] });
