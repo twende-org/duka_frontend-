@@ -1066,6 +1066,10 @@ function RowWithAudit(props: {
   // Same rule the API applies: a typist edits their own rows, and a teammate's row
   // is offered as read-only rather than as a button that will refuse.
   const mayEdit = canWrite && !foreign;
+  // Switching a row off is wider than editing it, and deliberately so: the typist who filed it
+  // may have stopped typing, and a shelf nobody can turn off is a lead's problem forever. The
+  // row stays readable and restorable either way, which is what makes the asymmetry safe.
+  const mayRetire = canWrite && (!foreign || isLead);
 
   return (
     <>
@@ -1126,7 +1130,7 @@ function RowWithAudit(props: {
                 </Button>
               </>
             )}
-            {mayEdit && !isOff && (
+            {mayRetire && !isOff && (
               <Button variant="ghost" size="icon" className="h-11 w-11 text-destructive hover:bg-destructive/10"
                 onClick={props.onRetire} aria-label={t("admin.catalogRetire")} title={t("admin.catalogRetire")}>
                 <Trash2 className="h-4 w-4" />
