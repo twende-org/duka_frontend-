@@ -51,13 +51,15 @@ function isIsoDate(value: string): boolean {
 }
 
 /** "5 l", "5 litre", "5 Litres" — the unit is the same word however the carton spells it. */
-function unitWord(token: string, unit: string): string {
-  return (matchUnitByName(token) ?? token.trim().toLowerCase()) === (matchUnitByName(unit) ?? unit.trim().toLowerCase());
+function isUnitWord(token: string, unit: string): boolean {
+  const said = matchUnitByName(token) ?? token.trim().toLowerCase();
+  const asked = matchUnitByName(unit) ?? unit.trim().toLowerCase();
+  return said === asked;
 }
 
 function carriesUnit(value: string, unit: string): boolean {
   const last = value.trim().split(/\s+/).pop() ?? "";
-  return Boolean(last) && unitWord(last, unit);
+  return Boolean(last) && isUnitWord(last, unit);
 }
 
 /** What the box holds: the number, since the word beside it says the rest. */
