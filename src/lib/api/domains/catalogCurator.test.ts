@@ -183,6 +183,30 @@ describe("shelf words and their details", () => {
     expect(word.ownFields).toBe(true);
   });
 
+  it("keeps the shape each detail was given, and ignores one it does not know", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        categories: [{
+          id: "w-1", name: "Cooking Oil", nameSw: "Mafuta ya Kupikia", rows: 12, ownFields: true,
+          fields: [
+            { key: "volume", sw: "Kiasi", en: "Volume", required: true, type: "measure",
+              unit: "litre", hint: "bottle says 5L" },
+            { key: "pack_type", en: "Pack", type: "choice", options: ["Bottle", "Sachet"] },
+            { key: "refill", en: "Refill", type: "currency", options: [] },
+          ],
+        }],
+      },
+    };
+    const [word] = await fetchCatalogWords("food");
+    expect(word.fields[0]).toMatchObject({ type: "measure", unit: "litre", hint: "bottle says 5L" });
+    expect(word.fields[1]).toMatchObject({ type: "choice", options: ["Bottle", "Sachet"] });
+    // A shape this app cannot render is left off entirely, so the form falls back to text
+    // instead of trying to honour a word from a newer server.
+    expect(word.fields[2].type).toBeUndefined();
+    expect(word.fields[2].options).toBeUndefined();
+  });
+
   it("retunes a word without sending a value for its details", async () => {
     probe.respond = {
       status: 200,
@@ -198,6 +222,21 @@ describe("shelf words and their details", () => {
     expect(sent.nameSw).toBe("Simu Mpya");
     // `value` is a draft's answer, never part of a template — it must not be stored.
     expect(sent.fields).toEqual([{ key: "storage", sw: "Hifadhi", en: "Storage", required: true }]);
+  });
+
+  it("sends a detail's shape back when only its label was edited", async () => {
+    probe.respond = { status: 200, body: { id: "w-1", name: "Phones", fields: [] } };
+    await updateCatalogWord("w-1", {
+      fields: [{ key: "storage", sw: "Hifadhi", en: "Storage", required: true,
+        type: "text", hint: "e.g. 128 GB", value: "128GB" }],
+    });
+    const sent = JSON.parse(probe.requests[0].body!);
+    // Retyping a label must not quietly return the shelf to shapeless boxes, while the
+    // draft's answer still stays out of the template.
+    expect(sent.fields).toEqual([
+      { key: "storage", sw: "Hifadhi", en: "Storage", required: true, type: "text",
+        hint: "e.g. 128 GB" },
+    ]);
   });
 
   it("sends an empty list as the way to fall back to the vertical", async () => {

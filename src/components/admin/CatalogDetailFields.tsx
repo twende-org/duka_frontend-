@@ -26,6 +26,16 @@ export type TFunction = (key: TranslationKey) => string;
 /** Mirrors the server's ceiling, so a lead hits the button limit before a refusal. */
 const MAX_WORDS_FIELDS_SHOWN = 16;
 
+/**
+ * Which keyboard a phone offers. A hint and nothing more: it restricts no keystroke,
+ * because a typist who cannot enter their carton's real answer enters a fake one.
+ */
+const KEYBOARD_MODE: Record<string, "decimal" | "numeric" | "text"> = {
+  measure: "decimal",
+  number: "decimal",
+  date: "numeric",
+};
+
 /** Field labels only — the values live in the row's own `attributes`. */
 export type FieldValues = Record<string, string>;
 
@@ -93,7 +103,7 @@ export const CatalogDetailFields: React.FC<DetailFieldsProps> = ({
 
       {fields.length > 0 ? (
         <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2 [&>div]:min-w-0">
-          {fields.map((field) => {
+          {fields.map((field, index) => {
             const empty = !(values[field.key] || "").trim();
             return (
               <div key={field.key}>
@@ -121,6 +131,8 @@ export const CatalogDetailFields: React.FC<DetailFieldsProps> = ({
                   onChange={(event) => setValue(field.key, event.target.value)}
                   placeholder={field.en !== fieldLabel(field) ? field.en : undefined}
                   aria-invalid={field.required && empty ? true : undefined}
+                  inputMode={KEYBOARD_MODE[field.type ?? "text"] ?? "text"}
+                  enterKeyHint={index + 1 === fields.length ? "done" : "next"}
                 />
               </div>
             );

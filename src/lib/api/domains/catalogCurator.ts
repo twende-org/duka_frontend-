@@ -51,6 +51,13 @@ export interface CatalogSectionStat {
   canWrite: boolean;
 }
 
+/** The answer shapes the server recognises; anything else reads as plain text. */
+export const FIELD_TYPES = [
+  "text", "measure", "number", "unit", "choice", "yesno", "date",
+] as const;
+
+export type CatalogFieldType = (typeof FIELD_TYPES)[number];
+
 /** One detail a shelf asks a product to carry, e.g. storage / Hifadhi / Storage.
  *
  * The key is what gets stored on the row and copied into every shop's own product, so
@@ -61,6 +68,14 @@ export interface CatalogField {
   sw: string;
   en: string;
   required: boolean;
+  /** What kind of answer the shelf wants; absent or unknown reads as plain text. */
+  type?: CatalogFieldType;
+  /** The unit a measure is counted in, or the one a unit answer defaults to. */
+  unit?: string;
+  /** The words a choice offers, in the language the desk works in. */
+  options?: string[];
+  /** A short example, mostly for the answers a photo cannot read off a label. */
+  hint?: string;
   /** Only a draft carries this: the value the photo was read to fill it with. */
   value?: string;
 }
@@ -239,13 +254,28 @@ function fromApiWord(raw: unknown): CatalogWord {
 function fromApiField(raw: unknown): CatalogField {
   const row = isRecord(raw) ? raw : {};
   const key = stringOr(row.key);
-  return {
+  const field: CatalogField = {
     key,
     sw: stringOr(row.sw),
     en: stringOr(row.en, key),
     required: booleanOr(row.required),
     value: optionalString(row.value) ?? "",
   };
+  // The shape travels, or the desk types into six identical text boxes no matter what a
+  // lead configured — which is the same defect the server had, one layer further away
+  // from the person who notices. An unrecognised type is left off so the form's own
+  // default (text) applies rather than a string nothing knows how to render.
+  const type = stringOr(row.type);
+  if ((FIELD_TYPES as readonly string[]).includes(type)) field.type = type as CatalogFieldType;
+  const unit = stringOr(row.unit);
+  if (unit) field.unit = unit;
+  const hint = stringOr(row.hint);
+  if (hint) field.hint = hint;
+  if (Array.isArray(row.options)) {
+    const options = row.options.map((option) => stringOr(option).trim()).filter(Boolean);
+    if (options.length) field.options = options;
+  }
+  return field;
 }
 
 /** Details are stored as scalars, but a number is a legitimate answer for a weight. */
@@ -337,7 +367,18 @@ export async function addCatalogWord(input: {
 
 /** What a word's details list is allowed to send: the shape, never the values. */
 function fieldBody(field: CatalogField) {
-  return { key: field.key, sw: field.sw, en: field.en, required: field.required };
+  return {
+    key: field.key,
+    sw: field.sw,
+    en: field.en,
+    required: field.required,
+    // Sent back with the labels, because a lead editing one spelling of one question must
+    // not silently return the whole shelf to text boxes.
+    ...(field.type ? { type: field.type } : {}),
+    ...(field.unit ? { unit: field.unit } : {}),
+    ...(field.options?.length ? { options: field.options } : {}),
+    ...(field.hint ? { hint: field.hint } : {}),
+  };
 }
 
 /**
