@@ -1150,6 +1150,11 @@ const translations = {
   "admin.catalogDetailsKey": { sw: "Jina la taarifa", en: "Detail name" },
   "admin.catalogDetailsValue": { sw: "Thamani", en: "Value" },
   "admin.catalogDetailsAdd": { sw: "Ongeza taarifa", en: "Add a detail" },
+  "admin.catalogDetailsYes": { sw: "Ndiyo", en: "Yes" },
+  "admin.catalogDetailsNo": { sw: "Tea", en: "No" },
+  "admin.catalogDetailsOther": { sw: "Nyingine", en: "Other" },
+  "admin.catalogDetailsMeterLabel": { sw: "Zimejazwa", en: "Filled" },
+  "admin.catalogDetailsMeterJump": { sw: "Nenda kwa ya kwanza isiyojazwa", en: "Go to the first one left empty" },
   "admin.catalogWordFieldsTitle": { sw: "Kundi hili linauliza nini", en: "What this category asks for" },
   "admin.catalogWordFieldsCta": { sw: "Panga maswali ya kundi hili", en: "Edit this category's questions" },
   "admin.catalogWordFieldsDefaultNote": { sw: "Orodha hii inatoka kwa sekta nzima. Ukihifadhi, itakuwa ya kundi hili pekee.", en: "This list comes from the whole vertical. Saving makes it this category's own." },
@@ -1187,6 +1192,7 @@ const translations = {
   "admin.catalogShelfHandoff": { sw: "Ongeza zilizobaki kwenye rafu", en: "Add the rest to a shelf list" },
   "admin.catalogAlready": { sw: "Tayari iko kwenye katalogi", en: "Already in the catalogue" },
   "admin.catalogAlreadyPending": { sw: "Tayari inasubiri idhini", en: "Already awaiting approval" },
+  "admin.catalogClashEditInstead": { sw: "Hariri ile badala ya kuongeza nyingine", en: "Edit that row instead of adding another" },
 
   // ─── Landing Free Plan ───
   "plan.free": { sw: "Bure", en: "Free" },

@@ -49,6 +49,7 @@ import {
   addCatalogWord,
   createCatalogRow,
   draftCatalogRows,
+  fetchCatalogClash,
   fetchCatalogEdits,
   fetchCatalogRows,
   fetchCatalogSections,
@@ -60,6 +61,8 @@ import {
   updateCatalogRow,
   updateCatalogWord,
   CATALOG_TABLE_PAGE_SIZE,
+  type CatalogClashAnswer,
+  type CatalogDraftClash,
   type CatalogEditEntry,
   type CatalogField,
   type CatalogPhotoDraft,
@@ -156,6 +159,7 @@ export default function AdminCatalog() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [wordForm, setWordForm] = useState<{ name: string; nameSw: string } | null>(null);
+  const [clash, setClash] = useState<CatalogClashAnswer | null>(null);
 
   // The camera path for one row: the photo that was read, what it answered, and the
   // extra products it found that belong in the shelf list instead of this form.
@@ -182,6 +186,25 @@ export default function AdminCatalog() {
     const timer = setTimeout(() => setSearch(searchText.trim()), 300);
     return () => clearTimeout(timer);
   }, [searchText]);
+
+  // The duplicate warning is asked of the guard that refuses the filing, on the same folded
+  // identity of brand and name. A comparison written here would be a second rule, and the two
+  // would drift: the form would say "clear" and the POST would still reject the row.
+  useEffect(() => {
+    const name = draft.name.trim();
+    const barcode = (draft.barcode || "").trim();
+    if (!dialogOpen || (!name && !barcode)) {
+      setClash(null);
+      return;
+    }
+    const seq = ++requestSeq.current;
+    const timer = setTimeout(() => {
+      fetchCatalogClash({ name, brand: draft.brand.trim(), barcode, exclude: editing?.id })
+        .then((answer) => { if (seq === requestSeq.current) setClash(answer); })
+        .catch(() => { if (seq === requestSeq.current) setClash(null); });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [dialogOpen, draft.name, draft.brand, draft.barcode, editing]);
 
   useEffect(() => {
     let cancelled = false;
@@ -783,6 +806,7 @@ export default function AdminCatalog() {
                 <FormError text={errors.brand} />
               </div>
             </div>
+            <ClashNote clash={clash?.name ?? null} t={t} />
 
             <div>
               <Label htmlFor="catalog-category" className="mb-1 block">{t("admin.catalogFieldCategory")}</Label>
@@ -868,6 +892,7 @@ export default function AdminCatalog() {
                   onChange={(event) => setDraft({ ...draft, barcode: event.target.value })}
                   placeholder="6001234567899" />
                 <FormError text={errors.barcode} />
+                <ClashNote clash={clash?.barcode ?? null} t={t} />
               </div>
               <div>
                 <Label htmlFor="catalog-warranty" className="mb-1 block">{t("admin.catalogFieldWarranty")}</Label>
@@ -966,6 +991,25 @@ export default function AdminCatalog() {
 function FormError({ text }: { text?: string }) {
   if (!text) return null;
   return <p className="mt-1 text-xs text-destructive">{text}</p>;
+}
+
+/**
+ * The clash, told before the typing rather than in the refusal after it.
+ *
+ * The colour carries the difference the typist acts on: a live row means the product is
+ * already on the shelf and only the price is missing, a pending one means somebody else
+ * is mid-flight on the same row and the two filings need settling.
+ */
+function ClashNote({ clash, t }: { clash: CatalogDraftClash | null; t: TFunction }) {
+  if (!clash) return null;
+  const pending = clash.reviewStatus === "pending";
+  return (
+    <p className={cn("mt-1 text-[11px] leading-tight", pending ? "text-warning" : "text-destructive")}>
+      {t(pending ? "admin.catalogAlreadyPending" : "admin.catalogAlready")}
+      <span className="font-medium"> {clash.rowName}</span>
+      <span className="text-muted-foreground"> — {t("admin.catalogClashEditInstead")}</span>
+    </p>
+  );
 }
 
 function StatusChip({ status, t }: { status: { key: TranslationKey; className: string }; t: TFunction }) {

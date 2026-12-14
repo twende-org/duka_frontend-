@@ -40,6 +40,7 @@ const {
   addCatalogWord,
   createCatalogRow,
   draftCatalogRows,
+  fetchCatalogClash,
   fetchCatalogRows,
   fetchCatalogWords,
   fromApiCatalogRow,
@@ -337,5 +338,37 @@ describe("photo drafts", () => {
     expect(input.category).toBe("w-other");
     expect(input.attributes.volume).toBe("5L x 4");
     expect(input.attributes.origin).toBe("Tanzania");
+  });
+
+  it("asks the duplicate guard about the row being typed, blank keys and all", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        name: { reason: "name", rowId: "r-1", rowName: "Sunco 5L", reviewStatus: "pending" },
+        barcode: null,
+      },
+    };
+
+    const clash = await fetchCatalogClash({ name: "Sunco  5l", brand: "Sunco", barcode: "", exclude: "r-9" });
+
+    const url = new URL(probe.requests[0].url);
+    expect(url.pathname).toBe("/api/v1/catalog/master-products/clash/");
+    expect(url.searchParams.get("name")).toBe("Sunco  5l");
+    expect(url.searchParams.get("exclude")).toBe("r-9");
+    // An empty barcode is no question to ask: sending "" invites a match on every
+    // row that has never carried a code.
+    expect(url.searchParams.has("barcode")).toBe(false);
+    expect(clash).toEqual({
+      name: { reason: "name", rowId: "r-1", rowName: "Sunco 5L", reviewStatus: "pending" },
+      barcode: null,
+    });
+  });
+
+  it("reads a clear probe as no collision, not as a probe that failed", async () => {
+    probe.respond = { status: 200, body: { name: null, barcode: null } };
+    expect(await fetchCatalogClash({ name: "A row nobody has filed" })).toEqual({
+      name: null,
+      barcode: null,
+    });
   });
 });

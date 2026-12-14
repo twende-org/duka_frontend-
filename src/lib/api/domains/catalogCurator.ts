@@ -34,6 +34,7 @@ const SECTIONS_PATH = "/api/v1/catalog/sections/";
 const CATEGORIES_PATH = "/api/v1/catalog/categories/";
 const DRAFTS_PATH = "/api/v1/catalog/ai-draft/";
 const ROWS_PATH = "/api/v1/catalog/master-products/";
+const CLASH_PATH = "/api/v1/catalog/master-products/clash/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
 
 /** The backend's own page size for this table; the catalogue passes 200 rows. */
@@ -476,6 +477,36 @@ export async function fetchCatalogRows(query: CatalogRowQuery = {}): Promise<Cat
     page,
     pageSize,
   };
+}
+
+/** What a half-filled form would collide with, on each of the two grounds. */
+export interface CatalogClashAnswer {
+  name: CatalogDraftClash | null;
+  barcode: CatalogDraftClash | null;
+}
+
+/**
+ * Ask the duplicate guard itself, while the typist is still typing.
+ *
+ * Read-only, and it answers from the same rule a filing is refused by. A client-side
+ * comparison of brand and name would be a second identity — the kind that says "clear" in the
+ * form and then refuses the row, which is what the shape round trip taught us about.
+ */
+export async function fetchCatalogClash(input: {
+  name: string;
+  brand?: string;
+  barcode?: string;
+  exclude?: string;
+}): Promise<CatalogClashAnswer> {
+  const body = await getApiClient().get<Record<string, unknown>>(CLASH_PATH, {
+    query: {
+      name: input.name,
+      brand: input.brand || undefined,
+      barcode: input.barcode || undefined,
+      exclude: input.exclude || undefined,
+    },
+  });
+  return { name: fromApiClash(body?.name), barcode: fromApiClash(body?.barcode) };
 }
 
 export async function createCatalogRow(draft: CatalogRowDraft): Promise<CatalogRow> {
