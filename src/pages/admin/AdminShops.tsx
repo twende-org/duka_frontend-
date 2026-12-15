@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Store, Search, Trash2, MapPin, User, ExternalLink, Eye, TestTube2, X, Package, TrendingUp, Phone, Sparkles } from "lucide-react";
+import { Store, Search, Trash2, MapPin, User, UserCog, ExternalLink, Eye, TestTube2, X, Package, TrendingUp, Phone, Sparkles } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { getAllShopsAdmin as getAllShops, deleteShop, updateShop } from "@/lib/api/domains/shops";
+import { getAllShopsAdmin as getAllShops, deleteShop, updateShop, getAgentGrants, grantAgent, revokeAgent, type AgentGrant } from "@/lib/api/domains/shops";
 import { getAllUsers } from "@/lib/subscription";
 import { useI18n } from "@/lib/i18n";
 import { toast } from "sonner";
@@ -39,6 +39,10 @@ export default function AdminShops() {
   const [search, setSearch] = useState("");
   const [detailShop, setDetailShop] = useState<ShopWithOwner | null>(null);
   const [quotaInput, setQuotaInput] = useState("");
+  const [grants, setGrants] = useState<AgentGrant[]>([]);
+  const [grantMember, setGrantMember] = useState("");
+  const [grantUntil, setGrantUntil] = useState("");
+  const [grantSaving, setGrantSaving] = useState(false);
 
   async function loadData() {
     setLoading(true);
@@ -69,6 +73,19 @@ export default function AdminShops() {
     setQuotaInput(
       detailShop?.aiIntakeMonthlyLimit == null ? "" : String(detailShop.aiIntakeMonthlyLimit)
     );
+  }, [detailShop]);
+
+  // Opening a shop answers "who from the platform is inside this till right now",
+  // which is the question asked at the same moment the visit is being arranged.
+  useEffect(() => {
+    setGrantMember("");
+    setGrantUntil("");
+    if (!detailShop) { setGrants([]); return; }
+    let alive = true;
+    getAgentGrants(detailShop.id)
+      .then((rows) => { if (alive) setGrants(rows); })
+      .catch((err) => { if (alive) { setGrants([]); console.warn("Agent grants unavailable:", err); } });
+    return () => { alive = false; };
   }, [detailShop]);
 
   const filtered = shops.filter(
@@ -110,6 +127,29 @@ export default function AdminShops() {
       );
       setDetailShop(null);
       loadData();
+    } catch (err: any) { toast.error(err.message); }
+  }
+
+  async function handleGrantAgent(shop: ShopWithOwner) {
+    const member = grantMember.trim();
+    if (!member) { toast.error("Weka barua pepe au id ya akaunti ya mwakilishi"); return; }
+    setGrantSaving(true);
+    try {
+      const grant = await grantAgent(shop.id, member, grantUntil || null);
+      setGrants((prev) => [grant, ...prev.filter((g) => g.userId !== grant.userId)]);
+      setGrantMember("");
+      setGrantUntil("");
+      toast.success(`Mwakilishi amepewa ruhusa ya duka${grant.until ? ` hadi ${grant.until}` : ""}`);
+    } catch (err: any) { toast.error(err.message); }
+    setGrantSaving(false);
+  }
+
+  async function handleRevokeAgent(shop: ShopWithOwner, grant: AgentGrant) {
+    if (!confirm(`Ondoa ruhusa ya "${grant.displayName || grant.email}" kwenye "${shop.name}"?`)) return;
+    try {
+      await revokeAgent(shop.id, grant.userId);
+      setGrants((prev) => prev.filter((g) => g.id !== grant.id));
+      toast.success("Ruhusa imeondolewa");
     } catch (err: any) { toast.error(err.message); }
   }
 
@@ -270,6 +310,56 @@ export default function AdminShops() {
                       className="h-8 w-36"
                     />
                     <Button size="sm" onClick={() => handleSaveQuota(detailShop, quotaInput)}>Hifadhi</Button>
+                  </div>
+                </div>
+                <div className="rounded-lg bg-muted/50 p-3 col-span-2">
+                  <p className="text-[10px] text-muted-foreground uppercase font-bold mb-1 flex items-center gap-1"><UserCog className="h-3 w-3" />Wakilishi wa Jukwaa</p>
+                  <p className="text-xs text-muted-foreground mb-2">Mfanyakazi wetu anayeandisha bidhaa za duka hili kwenye akaunti yake mwenyewe. Ruhusa humfungulia reja tu — hazifunguliwi pesa wala wafanyakazi, na huisha usiku wa tarehe uliyoweka.</p>
+                  {grants.length === 0 && (
+                    <p className="text-xs text-muted-foreground mb-2">Hakuna mwakilishi aliyepewa ruhusa sasa.</p>
+                  )}
+                  {grants.length > 0 && (
+                    <ul className="space-y-1.5 mb-2">
+                      {grants.map((grant) => (
+                        <li key={grant.id} className="flex items-center justify-between gap-2 rounded-md bg-background/70 px-2 py-1.5">
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold truncate">{grant.displayName || grant.email}</p>
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {grant.until ? `hadi ${grant.until}` : "bila tarehe ya mwisho"}
+                              {!grant.live && " · imeisha"}
+                              {grant.grantedByName && ` · aliyeipa: ${grant.grantedByName}`}
+                            </p>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 shrink-0 text-destructive hover:bg-destructive/10"
+                            title="Ondoa ruhusa"
+                            onClick={() => handleRevokeAgent(detailShop, grant)}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      value={grantMember}
+                      onChange={(e) => setGrantMember(e.target.value)}
+                      placeholder="barua pepe ya mwakilishi"
+                      className="h-8 flex-1 min-w-[9rem]"
+                    />
+                    <Input
+                      type="date"
+                      value={grantUntil}
+                      min={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => setGrantUntil(e.target.value)}
+                      className="h-8 w-[10rem]"
+                    />
+                    <Button size="sm" onClick={() => handleGrantAgent(detailShop)} disabled={grantSaving}>
+                      {grantSaving ? "..." : "Ongeza"}
+                    </Button>
                   </div>
                 </div>
                 {detailShop.description && (

@@ -363,6 +363,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
     owner: t("role.owner"),
     manager: t("role.manager"),
     attendant: t("role.attendant"),
+    agent: t("role.agent"),
   };
 
   useEffect(() => {

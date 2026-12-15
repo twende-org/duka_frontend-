@@ -357,9 +357,12 @@ export interface UserRole {
   id: string;
   userId: string;
   shopId: string;
-  role: "owner" | "attendant" | "manager";
+  role: AppRole;
   assignedBranches?: string[];
   assignedAt?: string | number | { toDate: () => Date };
+  // Last day a platform agent may work the shop, from the platform's own grant.
+  // Merchants never set it, so it is absent for an owner/manager/attendant row.
+  until?: string | null;
 }
 
 export interface Invitation {
@@ -374,7 +377,14 @@ export interface Invitation {
   shopName?: string;
 }
 
-export type AppRole = "owner" | "attendant" | "manager";
+export type AppRole = "owner" | "attendant" | "manager" | "agent";
+
+/** Roles belonging to the shop's own team, as opposed to a platform agent visiting it. */
+export const MERCHANT_ROLES: AppRole[] = ["owner", "manager", "attendant"];
+
+export function isMerchantRole(role: string | null | undefined): role is AppRole {
+  return MERCHANT_ROLES.includes(role as AppRole);
+}
 
 export interface Stock {
   id: string;

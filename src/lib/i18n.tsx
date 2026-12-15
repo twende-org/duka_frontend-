@@ -395,6 +395,8 @@ const translations = {
   "role.owner": { sw: "Mmiliki", en: "Owner" },
   "role.manager": { sw: "Meneja", en: "Manager" },
   "role.attendant": { sw: "Muuzaji", en: "Attendant" },
+  "role.agent": { sw: "Mwakilishi wa Jukwaa", en: "Platform agent" },
+  "users.agentUntil": { sw: "Hadi {date}", en: "Until {date}" },
 
   // ─── Dashboard ───
   "dashboard.title": { sw: "Dashibodi", en: "Dashboard" },

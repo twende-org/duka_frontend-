@@ -120,6 +120,38 @@ export const rolePermissions: Record<AppRole, RolePermissions> = {
     canAccessBranches: false,
     canViewRecentActivity: false,
   },
+  /**
+   * A platform agent visiting a shop: the whole job is getting the shelf right,
+   * so the stock and product writes are open while the till's own records stay
+   * shut. Money writes are refused by the server as well, not just here.
+   */
+  agent: {
+    canViewDashboardProfit: false,
+    canViewDashboardStock: true,
+    canAddProduct: true,
+    canEditProduct: true,
+    canDeleteProduct: false,
+    canAdjustInventory: true,
+    canAddSale: true,
+    canDeleteSale: false,
+    canVoidSale: false,
+    canConfirmDraft: true,
+    canEditDraft: true,
+    canDeleteDraft: false,
+    canAddExpense: false,
+    canEditExpense: false,
+    canDeleteExpense: false,
+    canAddSupplier: false,
+    canEditSupplier: false,
+    canDeleteSupplier: false,
+    canManageShops: false,
+    canManageUsers: false,
+    canAccessMarketing: false,
+    canAccessFinance: false,
+    canAccessStore: true,
+    canAccessBranches: true,
+    canViewRecentActivity: true,
+  },
 };
 
 export function getPermissions(role: AppRole | null): RolePermissions {

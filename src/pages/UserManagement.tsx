@@ -21,6 +21,7 @@ import {
   sendInvitation, 
 } from "@/lib/api/domains/shops";
 import type { AppRole, Invitation } from "@/types";
+import { isMerchantRole } from "@/types";
 import { cn, toSafeDate } from "@/lib/utils";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
@@ -37,12 +38,15 @@ interface ShopUser {
   displayName: string;
   role: AppRole;
   shopId: string;
+  /** Platform agents only: the last day their visit grant stands. */
+  until?: string | null;
 }
 
 const roleColors: Record<AppRole, string> = {
   owner: "bg-primary/10 text-primary",
   manager: "bg-info/10 text-info",
   attendant: "bg-accent/10 text-accent",
+  agent: "bg-warning/10 text-warning",
 };
 
 export default function UserManagement() {
@@ -57,12 +61,21 @@ export default function UserManagement() {
   const [loading, setLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [newUserEmail, setNewUserEmail] = useState("");
-  const [newUserRole, setNewUserRole] = useState<AppRole>("attendant");
+  // The invite picker offers the shop's own three roles: a platform agent is
+  // granted from the platform's side, never minted by a merchant here.
+  const [newUserRole, setNewUserRole] = useState<Invitation["role"]>("attendant");
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"all" | "active" | "pending">("all");
   const [search, setSearch] = useState("");
+
+  // A platform rep is staff the merchant never hired, so the "Meneja / Muuzaji"
+  // count must not absorb them — the owner should see them as their own line.
+  const agentCount = useMemo(
+    () => shopUsers.filter((u) => u.role === "agent").length,
+    [shopUsers]
+  );
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -82,6 +95,7 @@ export default function UserManagement() {
     owner: t("role.owner"),
     manager: t("role.manager"),
     attendant: t("role.attendant"),
+    agent: t("role.agent"),
   };
 
   useEffect(() => { if (currentShopId && !selectedShop) setSelectedShop(currentShopId); }, [currentShopId]);
@@ -104,6 +118,7 @@ export default function UserManagement() {
           displayName: role.displayName || t("users.unknown"),
           role: role.role,
           shopId: role.shopId,
+          until: role.until ?? null,
         }))
       );
       setInvitations(pendingInvites);
@@ -207,7 +222,7 @@ export default function UserManagement() {
                 </div>
                 <div>
                   <label className="text-sm font-medium text-foreground mb-1.5 block">{t("users.role")}</label>
-                  <Select value={newUserRole} onValueChange={(v) => setNewUserRole(v as AppRole)}>
+                  <Select value={newUserRole} onValueChange={(v) => setNewUserRole(v as Invitation["role"])}>
                     <SelectTrigger className="bg-muted/50"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="manager">{t("role.manager")}</SelectItem>
@@ -254,8 +269,13 @@ export default function UserManagement() {
             <UserCog className="h-4 w-4 text-orange-500" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold tabular-nums">{shopUsers.filter(u => u.role !== "owner").length}</div>
+            <div className="text-2xl font-bold tabular-nums">
+              {shopUsers.filter((u) => isMerchantRole(u.role) && u.role !== "owner").length}
+            </div>
             <p className="text-xs text-muted-foreground">{t("role.manager")} / {t("role.attendant")}</p>
+            {agentCount > 0 && (
+              <p className="text-xs text-muted-foreground mt-1">{agentCount}{" "}{t("role.agent")}</p>
+            )}
           </CardContent>
         </Card>
 
@@ -394,6 +414,11 @@ export default function UserManagement() {
                                 <span className={cn("inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium whitespace-nowrap", roleColors[u.role])}>
                                   {roleLabels[u.role]}
                                 </span>
+                                {u.role === "agent" && u.until && (
+                                  <span className="ml-2 text-[11px] text-muted-foreground whitespace-nowrap">
+                                    {t("users.agentUntil").replace("{date}", u.until)}
+                                  </span>
+                                )}
                               </td>
                               <td className="px-4 py-3 text-right">
                                 {u.role !== "owner" && (
@@ -435,6 +460,11 @@ export default function UserManagement() {
                         <span className={cn("inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium", roleColors[u.role])}>
                           {roleLabels[u.role]}
                         </span>
+                        {u.role === "agent" && u.until && (
+                          <span className="ml-2 text-[11px] text-muted-foreground">
+                            {t("users.agentUntil").replace("{date}", u.until)}
+                          </span>
+                        )}
                       </div>
                     </motion.div>
                   ))}

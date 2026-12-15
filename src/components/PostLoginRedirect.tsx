@@ -61,10 +61,17 @@ export default function PostLoginRedirect() {
   // needs to read it here — otherwise their own login drops them on the shop side.
   const isCatalogTypist = Boolean(user.isCatalogCurator || user.isCatalogLead);
 
+  // A rep on an on-site visit is sent *into* a shop, so the shop is their landing
+  // even when their own account also carries platform keys — sending them to the
+  // admin panel would make them hunt for the shop they came to work on.
+  const isFieldAgent = roles.some((r) => r.role === "agent");
+
   let basePath = "/explore";
   
   if (hasTestMode) {
     basePath = "/dashboard";
+  } else if (isFieldAgent) {
+    basePath = merchantLanding;
   } else if (isAdmin || isCatalogTypist) {
     // A curator's panel is the catalogue desk; the layout shows them that tab only.
     basePath = "/admin";

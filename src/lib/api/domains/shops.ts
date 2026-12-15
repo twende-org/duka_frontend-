@@ -15,7 +15,7 @@
  * with ``legacyId`` when they have one, so ``Shop.id`` stays the value the rest
  * of the dashboard (roles, branches, invitations) keys on.
  */
-import type { Branch, Invitation, Shop, StockTransfer } from "@/types";
+import type { AppRole, Branch, Invitation, Shop, StockTransfer } from "@/types";
 import { getApiClient, unwrapList } from "../index";
 
 const SHOPS_PATH = "/api/v1/shops/";
@@ -32,9 +32,11 @@ export interface ShopMemberRole {
   id: string;
   userId: string;
   shopId: string;
-  role: "owner" | "attendant" | "manager";
+  role: AppRole;
   email?: string;
   displayName?: string;
+  /** Only an ``agent`` row carries one: the last day the platform's rep may in. */
+  until?: string | null;
 }
 
 interface DrfPage<T> {
@@ -187,9 +189,9 @@ export async function getShops(_userId?: string): Promise<Shop[]> {
   return rows.map(fromApiShop);
 }
 
-/** Every shop in the directory; only staff/superusers see more than their own. */
+/** Every shop on the platform; ``admin=true`` is honoured only for a platform account. */
 export async function getAllShopsAdmin(): Promise<Shop[]> {
-  const rows = await fetchAll<unknown>(SHOPS_PATH, { page_size: MAX_PAGE_SIZE });
+  const rows = await fetchAll<unknown>(SHOPS_PATH, { page_size: MAX_PAGE_SIZE, admin: "true" });
   return rows.map(fromApiShop);
 }
 
@@ -303,6 +305,7 @@ export function fromApiShopMemberRole(raw: unknown): ShopMemberRole {
     role: stringOr(row.role, "attendant") as ShopMemberRole["role"],
     email: optionalString(row.email),
     displayName: optionalString(row.displayName),
+    until: typeof row.until === "string" && row.until ? row.until : null,
   };
 }
 
@@ -334,6 +337,58 @@ export async function removeUserRole(userId: string, shopId: string): Promise<vo
   const target = roles.find((row) => row.userId === userId) ?? roles[0];
   if (!target) return;
   await getApiClient().del<unknown>(resourcePath(USER_ROLES_PATH, target.id));
+}
+
+// ---- Platform field staff (``agent`` grants) ----
+
+/**
+ * One visit grant: a platform rep who may file this shop's catalogue.
+ *
+ * The list comes back from the admin-only route, which also answers with grants
+ * that have already run out so the platform can see and clean up who it let in.
+ */
+export interface AgentGrant {
+  id: string;
+  userId: string;
+  displayName: string;
+  email: string;
+  /** Last calendar day the rep may work the shop; null means no end date. */
+  until: string | null;
+  grantedByName: string;
+  grantedAt: string;
+  live: boolean;
+}
+
+export function fromApiAgentGrant(raw: unknown): AgentGrant {
+  const row = isRecord(raw) ? raw : {};
+  return {
+    id: stringOr(row.id),
+    userId: stringOr(row.userId),
+    displayName: stringOr(row.displayName),
+    email: stringOr(row.email),
+    until: typeof row.until === "string" && row.until ? row.until : null,
+    grantedByName: stringOr(row.grantedByName),
+    grantedAt: stringOr(row.grantedAt),
+    live: row.live === true,
+  };
+}
+
+const agentGrantsPath = (shopId: string) => `${resourcePath(SHOPS_PATH, shopId)}agent-grants/`;
+
+export async function getAgentGrants(shopId: string): Promise<AgentGrant[]> {
+  const rows = await getApiClient().get<unknown>(agentGrantsPath(shopId));
+  return Array.isArray(rows) ? rows.map(fromApiAgentGrant) : [];
+}
+
+/** Upsert by account id *or* email — a rep is usually addressed by the address they signed up with. */
+export async function grantAgent(shopId: string, member: string, until: string | null): Promise<AgentGrant> {
+  return fromApiAgentGrant(
+    await getApiClient().post<unknown>(agentGrantsPath(shopId), { userId: member, until: until || null })
+  );
+}
+
+export async function revokeAgent(shopId: string, userId: string): Promise<void> {
+  await getApiClient().del<unknown>(`${agentGrantsPath(shopId)}?userId=${encodeURIComponent(userId)}`);
 }
 
 // ---- Invitations ----
