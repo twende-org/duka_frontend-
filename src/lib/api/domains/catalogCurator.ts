@@ -13,6 +13,8 @@
  *   DELETE /api/v1/catalog/master-products/{id}/             (switches the row off)
  *   POST   /api/v1/catalog/master-products/{id}/publish|reject|restore/
  *   GET    /api/v1/catalog/edits/?days&user&row             (lead)
+ *   GET    /api/v1/catalog/credits/?days&user&status        (platform admin)
+ *   POST   /api/v1/catalog/credits/pay/                     (platform admin)
  *
  * Reads send snake_case query params, writes send camelCase bodies — the split
  * every domain module here uses. The one field a client never sends is a shelf
@@ -36,6 +38,7 @@ const DRAFTS_PATH = "/api/v1/catalog/ai-draft/";
 const ROWS_PATH = "/api/v1/catalog/master-products/";
 const CLASH_PATH = "/api/v1/catalog/master-products/clash/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
+const CREDITS_PATH = "/api/v1/catalog/credits/";
 
 /** The backend's own page size for this table; the catalogue passes 200 rows. */
 export const CATALOG_TABLE_PAGE_SIZE = 50;
@@ -561,4 +564,163 @@ export async function fetchCatalogEdits(query: { days?: number; user?: string; r
     query: { days: query.days ?? 7, user: query.user, row: query.row },
   });
   return (body?.edits ?? []).map(fromApiEdit);
+}
+
+/**
+ * What the platform owes its typists. 10,000 TZS per 50 products a lead accepted, so
+ * one accepted row carries 200 — and only the server decides that, which is why no
+ * call below ever sends an amount.
+ */
+export type PayoutStatus = "open" | "paid" | "void";
+
+export interface PayoutRate {
+  bundleRows: number;
+  bundleAmount: number;
+  rowValue: number;
+  currency: string;
+}
+
+export interface PayoutPerson {
+  earner: string;
+  earnerEmail: string;
+  filed: number;
+  accepted: number;
+  waitingReview: number;
+  turnedDown: number;
+  open: number;
+  paid: number;
+  void: number;
+  openAmount: number;
+  paidAmount: number;
+  bundlesReady: number;
+  waitingRows: number;
+  nextBundleIn: number;
+}
+
+export interface PayoutCredit {
+  id: string;
+  earner: string;
+  earnerEmail: string;
+  amount: number;
+  currency: string;
+  status: PayoutStatus;
+  masterProductId: string;
+  rowName: string;
+  filedAt?: string;
+  decidedAt?: string;
+  decidedByEmail: string;
+  paidAt?: string;
+  paymentReference: string;
+  voidReason: string;
+}
+
+export interface PayoutBoard {
+  people: PayoutPerson[];
+  credits: PayoutCredit[];
+  rate: PayoutRate;
+}
+
+export interface PayoutReceipt {
+  rows: number;
+  amount: number;
+  currency: string;
+  reference: string;
+  leftWaiting: number;
+}
+
+function numOf(value: unknown, fallback = 0): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function payoutStatusOf(value: unknown): PayoutStatus {
+  const status = stringOr(value, "open");
+  return status === "paid" || status === "void" ? status : "open";
+}
+
+function fromApiPayoutPerson(raw: unknown): PayoutPerson {
+  const row = isRecord(raw) ? raw : {};
+  return {
+    earner: stringOr(row.earner),
+    earnerEmail: stringOr(row.earnerEmail),
+    filed: numOf(row.filed),
+    accepted: numOf(row.accepted),
+    waitingReview: numOf(row.waitingReview),
+    turnedDown: numOf(row.turnedDown),
+    open: numOf(row.open),
+    paid: numOf(row.paid),
+    void: numOf(row.void),
+    openAmount: numOf(row.openAmount),
+    paidAmount: numOf(row.paidAmount),
+    bundlesReady: numOf(row.bundlesReady),
+    waitingRows: numOf(row.waitingRows),
+    nextBundleIn: numOf(row.nextBundleIn),
+  };
+}
+
+function fromApiPayoutCredit(raw: unknown): PayoutCredit {
+  const row = isRecord(raw) ? raw : {};
+  return {
+    id: stringOr(row.id),
+    earner: stringOr(row.earner),
+    earnerEmail: stringOr(row.earnerEmail),
+    amount: numOf(row.amount),
+    currency: stringOr(row.currency, "TZS"),
+    status: payoutStatusOf(row.status),
+    masterProductId: stringOr(row.masterProductId),
+    rowName: stringOr(row.rowName),
+    filedAt: optionalString(row.filedAt),
+    decidedAt: optionalString(row.decidedAt),
+    decidedByEmail: stringOr(row.decidedByEmail),
+    paidAt: optionalString(row.paidAt),
+    paymentReference: stringOr(row.paymentReference),
+    voidReason: stringOr(row.voidReason),
+  };
+}
+
+export async function fetchPayoutBoard(
+  query: { days?: number; user?: string; status?: string } = {},
+): Promise<PayoutBoard> {
+  const body = await getApiClient().get<Record<string, unknown>>(CREDITS_PATH, {
+    query: { days: query.days, user: query.user, status: query.status },
+  });
+  const rate = isRecord(body?.rate) ? body.rate : {};
+  const people = Array.isArray(body?.people) ? body.people : [];
+  const credits = Array.isArray(body?.credits) ? body.credits : [];
+  return {
+    people: people.map(fromApiPayoutPerson),
+    credits: credits.map(fromApiPayoutCredit),
+    rate: {
+      bundleRows: numOf(rate.bundleRows, 50),
+      bundleAmount: numOf(rate.bundleAmount, 10000),
+      rowValue: numOf(rate.rowValue, 200),
+      currency: stringOr(rate.currency, "TZS"),
+    },
+  };
+}
+
+/**
+ * Settle one person's work. `final` is the only way below a bundle goes through, and
+ * it exists for the day someone leaves: rows that will never reach 50 should be paid
+ * rather than owed forever.
+ */
+export async function payCatalogCredits(input: {
+  earner: string;
+  reference: string;
+  rows?: number;
+  final?: boolean;
+}): Promise<PayoutReceipt> {
+  const body = await getApiClient().post<Record<string, unknown>>(`${CREDITS_PATH}pay/`, {
+    earner: input.earner,
+    reference: input.reference,
+    rows: input.rows,
+    final: input.final || undefined,
+  });
+  return {
+    rows: numOf(body?.rows),
+    amount: numOf(body?.amount),
+    currency: stringOr(body?.currency, "TZS"),
+    reference: stringOr(body?.reference),
+    leftWaiting: numOf(body?.leftWaiting),
+  };
 }

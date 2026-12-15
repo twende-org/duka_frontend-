@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link, Navigate, useLocation, useNavigate, Outlet } from "react-router-dom";
 import {
   LayoutDashboard, Users, CreditCard, Shield, LogOut, Menu, X, ArrowLeft,
-  Store, Activity, User, AlertTriangle, Megaphone, MessageCircle, Briefcase, BookOpen,
+  Store, Activity, User, AlertTriangle, Megaphone, MessageCircle, Briefcase, BookOpen, Wallet,
 } from "lucide-react";
 import { cn, toSafeDate } from "@/lib/utils";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
@@ -112,6 +112,9 @@ function AdminLayout() {
         { label: "B2B Approvals", icon: Briefcase, path: "/admin/wholesale", badge: pendingWholesale },
         { label: t("admin.shops"), icon: Store, path: "/admin/shops", badge: pendingShops },
         { label: t("admin.payments"), icon: CreditCard, path: "/admin/payments", badge: pendingPayments },
+        // Staff earnings, not shop money: subscriptions live under "Malipo", this is what
+        // the typing team has earned. Only a platform admin sees it, matching the server.
+        { label: t("admin.payouts"), icon: Wallet, path: "/admin/payouts" },
         { label: t("admin.activity"), icon: Activity, path: "/admin/activity" },
         { label: "Makosa ya Mfumo", icon: AlertTriangle, path: "/admin/errors", badge: recentErrors },
         { label: "Matangazo", icon: Megaphone, path: "/admin/announcements" },

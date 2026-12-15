@@ -99,6 +99,7 @@ const AdminLayout = lazy(() => import("@/pages/admin/AdminLayout"));
 const AdminDashboard = lazy(() => import("@/pages/admin/AdminDashboard"));
 const AdminUsers = lazy(() => import("@/pages/admin/AdminUsers"));
 const AdminPayments = lazy(() => import("@/pages/admin/AdminPayments"));
+const AdminPayouts = lazy(() => import("@/pages/admin/AdminPayouts"));
 const AdminShops = lazy(() => import("@/pages/admin/AdminShops"));
 const AdminActivity = lazy(() => import("@/pages/admin/AdminActivity"));
 const AdminErrors = lazy(() => import("@/pages/admin/AdminErrors"));
@@ -314,6 +315,7 @@ const App = () => (
                       <Route path="catalog" element={<AdminCatalog />} />
                       <Route path="users" element={<AdminUsers />} />
                       <Route path="payments" element={<AdminPayments />} />
+                      <Route path="payouts" element={<AdminPayouts />} />
                       <Route path="shops" element={<AdminShops />} />
                       <Route path="activity" element={<AdminActivity />} />
                       <Route path="errors" element={<AdminErrors />} />
