@@ -64,8 +64,8 @@ function AdminPayouts() {
   useEffect(() => { load(); }, [load]);
 
   const rate = board?.rate ?? {
-    bundleRows: 50, bundleAmount: 10000, rowValue: 200,
-    aiBundleAmount: 5000, aiRowValue: 100, currency: "TZS",
+    bundleRows: 100, bundleAmount: 10000, rowValue: 100,
+    aiBundleAmount: 5000, aiRowValue: 50, currency: "TZS",
   };
   const people = board?.people ?? [];
   const totalUnpaid = people.reduce((sum, person) => sum + person.openAmount, 0);

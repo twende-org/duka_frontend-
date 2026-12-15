@@ -577,8 +577,8 @@ export async function fetchCatalogEdits(query: { days?: number; user?: string; r
 }
 
 /**
- * What the platform owes its typists. 10,000 TZS per 50 products a lead accepted, so a row
- * typed by hand carries 200 — and a row read off a photo carries half, because the platform
+ * What the platform owes its typists. 10,000 TZS per 100 products a lead accepted, so a row
+ * typed by hand carries 100 — and a row read off a photo carries half, because the platform
  * paid for the model call that produced it. Only the server decides either number, which is
  * why no call below ever sends an amount.
  */
@@ -713,11 +713,11 @@ function fromApiPayoutCredit(raw: unknown): PayoutCredit {
 function fromApiPayoutRate(raw: unknown): PayoutRate {
   const rate = isRecord(raw) ? raw : {};
   return {
-    bundleRows: numOf(rate.bundleRows, 50),
+    bundleRows: numOf(rate.bundleRows, 100),
     bundleAmount: numOf(rate.bundleAmount, 10000),
-    rowValue: numOf(rate.rowValue, 200),
+    rowValue: numOf(rate.rowValue, 100),
     aiBundleAmount: numOf(rate.aiBundleAmount, 5000),
-    aiRowValue: numOf(rate.aiRowValue, 100),
+    aiRowValue: numOf(rate.aiRowValue, 50),
     currency: stringOr(rate.currency, "TZS"),
   };
 }

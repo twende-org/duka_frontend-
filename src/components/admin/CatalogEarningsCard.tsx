@@ -8,7 +8,7 @@
  *
  * Two habits of this screen matter more than its looks. It fails silently, because a
  * payout service that is down must never hide the shelf somebody is working on; and the
- * figures are all-time rather than "this week", because a bundle of 50 is counted over
+ * figures are all-time rather than "this week", because a bundle is counted over
  * every unpaid row the person has, and a weekly money figure beside it would be a number
  * that adds up to nothing.
  */

@@ -1138,7 +1138,7 @@ const translations = {
   "admin.payoutReferenceHint": { sw: "Mfano: M-Pesa QGK7H2", en: "e.g. M-Pesa QGK7H2" },
   "admin.payoutAmount": { sw: "Kiasi", en: "Amount" },
   "admin.payoutFinal": { sw: "Haya ni malipo ya mwisho", en: "This is a final settlement" },
-  "admin.payoutFinalHint": { sw: "Lipa hata ukiwa chini ya pakiti — mfanyakazi akienda tuache akiwa amelipwa kila kitu.", en: "Pay out even below a bundle — nobody should leave owing rows that will never reach 50." },
+  "admin.payoutFinalHint": { sw: "Lipa hata ukiwa chini ya pakiti — mfanyakazi akienda tuache akiwa na bidhaa ambazo hazitafikia pakiti kamili.", en: "Pay out even below a bundle — nobody should leave owing rows that will never reach a full bundle." },
   "admin.payoutShortWarn": { sw: "Una bidhaa {n} zisizolipwa — pakiti kamili ni {rows}.", en: "Only {n} rows are unpaid — a full bundle is {rows}." },
   "admin.payoutConfirm": { sw: "Thibitisha Malipo", en: "Confirm Payment" },
   "admin.earningsTitle": { sw: "Mapato yangu", en: "My earnings" },

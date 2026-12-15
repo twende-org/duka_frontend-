@@ -412,13 +412,13 @@ describe("payouts at two rates", () => {
       status: 200,
       body: {
         people: [], credits: [],
-        rate: { bundleRows: 50, bundleAmount: 10000, rowValue: 200, aiBundleAmount: 5000, aiRowValue: 100 },
+        rate: { bundleRows: 100, bundleAmount: 10000, rowValue: 100, aiBundleAmount: 5000, aiRowValue: 50 },
       },
     };
     const { rate } = await fetchPayoutBoard({});
     expect(rate).toEqual({
-      bundleRows: 50, bundleAmount: 10000, rowValue: 200,
-      aiBundleAmount: 5000, aiRowValue: 100, currency: "TZS",
+      bundleRows: 100, bundleAmount: 10000, rowValue: 100,
+      aiBundleAmount: 5000, aiRowValue: 50, currency: "TZS",
     });
   });
 
@@ -426,14 +426,15 @@ describe("payouts at two rates", () => {
     probe.respond = {
       status: 200,
       body: {
-        people: [{ earner: "u1", filed: 40, filedAi: 25, open: 30, openAi: 20, openManual: 10, openAmount: 4000 }],
+        people: [{ earner: "u1", filed: 40, filedAi: 25, open: 30, openAi: 20, openManual: 10, openAmount: 2000 }],
         credits: [],
       },
     };
     const [person] = (await fetchPayoutBoard({})).people;
     expect([person.filed, person.filedAi, person.open, person.openAi, person.openManual]).toEqual([40, 25, 30, 20, 10]);
-    // A mixed bundle is worth less than 30 × 200, which is why the money is read too.
-    expect(person.openAmount).toBe(4000);
+    // 20 rows off a photo plus 10 typed rows come to less than 30 × 100, which is why
+    // the money is read off the server instead of counted out from one rate.
+    expect(person.openAmount).toBe(2000);
   });
 
   it("says which statement rows came off a photo", async () => {
@@ -442,15 +443,15 @@ describe("payouts at two rates", () => {
       body: {
         me: { earner: "u1", open: 2 },
         credits: [
-          { id: "c1", rowName: "Sunco 5L", amount: 100, status: "open", viaAi: true },
-          { id: "c2", rowName: "Puma 2L", amount: 200, status: "open" },
+          { id: "c1", rowName: "Sunco 5L", amount: 50, status: "open", viaAi: true },
+          { id: "c2", rowName: "Puma 2L", amount: 100, status: "open" },
         ],
       },
     };
     const tally = await fetchMyPayoutTally();
     expect(tally.credits.map((credit) => [credit.rowName, credit.viaAi, credit.amount])).toEqual([
-      ["Sunco 5L", true, 100],
-      ["Puma 2L", false, 200],
+      ["Sunco 5L", true, 50],
+      ["Puma 2L", false, 100],
     ]);
   });
 
