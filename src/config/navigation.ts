@@ -282,3 +282,25 @@ export const navigationGroups: NavGroupConfig[] = [
     ],
   },
 ];
+
+/**
+ * The screens a platform agent may work. A rep is in someone else's shop to get
+ * the shelf right, so the till, the orders and the money screens are not merely
+ * hidden behind a permission they lack — they never appear, and the router turns
+ * a typed URL away too. That way a rep cannot be blamed later for a figure on a
+ * screen they were never meant to stand in front of.
+ */
+const AGENT_SCREENS = [
+  "/dashboard",
+  "/dashboard/products",
+  "/dashboard/inventory",
+  "/dashboard/settings",
+  // Reached from inside Stoo rather than from the menu, but still shelf work.
+  "/dashboard/intake",
+  "/dashboard/transfers",
+];
+
+/** Whether a route belongs on a rep's own screen. */
+export function isAgentScreen(path: string): boolean {
+  return AGENT_SCREENS.includes(path);
+}

@@ -4,7 +4,8 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { THEME_COLORS } from "@/lib/theme";
-import type { UserRolePermissions } from "@/hooks/useUserRole";
+import { useUserRole, type UserRolePermissions } from "@/hooks/useUserRole";
+import { isAgentScreen } from "@/config/navigation";
 
 interface QuickActionsProps {
   permissions: UserRolePermissions;
@@ -13,6 +14,7 @@ interface QuickActionsProps {
 export function QuickActions({ permissions }: QuickActionsProps) {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const { role } = useUserRole();
 
   const actions = [
     {
@@ -69,7 +71,7 @@ export function QuickActions({ permissions }: QuickActionsProps) {
       path: "/dashboard/expenses",
       visible: permissions.canAccessFinance,
     },
-  ].filter((a) => a.visible);
+  ].filter((a) => a.visible && (role !== "agent" || isAgentScreen(a.path)));
 
   return (
     <div className="space-y-3 fade-in-up">

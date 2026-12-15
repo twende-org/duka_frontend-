@@ -4,6 +4,8 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { THEME_COLORS } from "@/lib/theme";
+import { useUserRole } from "@/hooks/useUserRole";
+import { isAgentScreen } from "@/config/navigation";
 import type { Order, Product, Stock } from "@/types";
 
 interface OperationsOverviewProps {
@@ -15,6 +17,7 @@ interface OperationsOverviewProps {
 export function OperationsOverview({ orders, products, inventory }: OperationsOverviewProps) {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const { role } = useUserRole();
 
   const getStockQty = (prodId: string) => inventory.find((i) => i.productId === prodId)?.quantity ?? 0;
   const getMinStock = (prodId: string) => inventory.find((i) => i.productId === prodId)?.minStock ?? 5;
@@ -82,6 +85,10 @@ export function OperationsOverview({ orders, products, inventory }: OperationsOv
     },
   ];
 
+  // The tiles that would walk a rep into the owner's order book are left off:
+  // the router turns that door away anyway, and a dead-end card teaches nothing.
+  const visibleCards = role === "agent" ? opsCards.filter((c) => isAgentScreen(c.path)) : opsCards;
+
   const totalActionNeeded = pendingOrders.length + lowStockItems.length + outOfStockItems.length;
 
   return (
@@ -105,7 +112,7 @@ export function OperationsOverview({ orders, products, inventory }: OperationsOv
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        {opsCards.map((card) => {
+        {visibleCards.map((card) => {
           const colors = THEME_COLORS[card.variant];
           return (
             <div

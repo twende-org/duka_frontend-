@@ -49,6 +49,9 @@ export function toUserRole(raw: unknown): UserRole {
     userId: pickString(record, "userId", "user_id"),
     shopId: pickString(record, "shopId", "shop_id"),
     role: pickString(record, "role") as UserRole["role"],
+    // The server already sends a rep's last day; without reading it here the
+    // grant's expiry never reaches the shop panel, only the admin one.
+    until: pickString(record, "until") || null,
   };
 }
 

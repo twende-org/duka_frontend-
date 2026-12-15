@@ -363,7 +363,7 @@ const translations = {
   "nav.sales": { sw: "Mauzo", en: "Sales" },
   "nav.expenses": { sw: "Matumizi", en: "Expenses" },
   "nav.suppliers": { sw: "Wasambazaji", en: "Suppliers" },
-  "nav.inventory": { sw: "Stoo / Inventory", en: "Inventory" },
+  "nav.inventory": { sw: "Stoo", en: "Inventory" },
   "nav.intake": { sw: "AI Ingizo la Bidhaa", en: "AI Product Intake" },
   "nav.purchases": { sw: "Manunuzi (Purchases)", en: "Purchases" },
   "nav.store": { sw: "Duka la Mtandaoni", en: "Online Store" },
@@ -388,6 +388,7 @@ const translations = {
 
   // ─── Layout ───
   "layout.selectShop": { sw: "Chagua Duka", en: "Select Shop" },
+  "layout.visitShop": { sw: "Unafanya kazi kwenye", en: "Working in" },
   "layout.user": { sw: "Mtumiaji", en: "User" },
   "layout.completeOnboardingFirst": { sw: "Kamilisha Usajili wa Duka kwanza", en: "Complete Shop Onboarding First" },
 

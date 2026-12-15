@@ -885,7 +885,7 @@ export default function Products() {
                           </div>
                         )}
                         
-                        {Number(form.buyingPrice) > 0 && Number(form.sellingPrice) > 0 && (
+                        {permissions.canViewDashboardProfit && Number(form.buyingPrice) > 0 && Number(form.sellingPrice) > 0 && (
                           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-primary/5 border border-primary/10 text-sm">
                             <span className="text-muted-foreground">{t("products.profit")}:</span>
                             <span className={`font-black ${Number(form.sellingPrice) - Number(form.buyingPrice) > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}>

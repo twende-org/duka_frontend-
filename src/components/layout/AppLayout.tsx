@@ -33,7 +33,7 @@ import { countPendingOrders } from "@/lib/api/domains/orders";
 import { submitSupportTicket } from "@/lib/api/domains/support";
 
 // Navigation config
-import { navigationGroups } from "@/config/navigation";
+import { navigationGroups, isAgentScreen } from "@/config/navigation";
 import { PageLoader } from "@/components/common/Loader";
 
 
@@ -294,6 +294,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
 
     return navigationGroups.map((group, idx) => {
       const filteredItems = group.items.filter((item) => {
+        if (role === "agent" && !isAgentScreen(item.path)) return false;
         if (item.requiredPermission && !permissions[item.requiredPermission]) return false;
         if (!role && item.path !== "/dashboard" && item.path !== "/dashboard/shops") return false;
         if (item.requiresShop && !hasShop) return false;
@@ -614,6 +615,23 @@ export default function AppLayout({ children }: AppLayoutProps) {
           <div className="bg-primary text-primary-foreground font-black tracking-wide text-xs px-4 py-2 flex items-center justify-center gap-4 z-50">
             <span className="flex items-center gap-2"><TestTube2 className="h-4 w-4 animate-pulse" /> ADMIN TEST MODE - PREVIEWING "{testMode.shopName}"</span>
             <Button size="sm" variant="destructive" className="h-6 text-[10px] px-2" onClick={handleExitTestMode}>EXIT TESTING</Button>
+          </div>
+        )}
+        {/* A rep is standing in somebody else's shop, and on a phone nothing else
+            on the screen says so. The bar cannot be dismissed: it is the only
+            thing between them and editing the wrong till. */}
+        {!testMode && role === "agent" && currentShop && (
+          <div className="relative z-40 flex items-center gap-2 border-b border-warning/25 bg-warning/10 px-4 py-2 text-[11px] font-semibold text-warning sm:gap-3 sm:text-xs">
+            <Store className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 truncate">
+              <span className="hidden sm:inline">{t("layout.visitShop")} </span>
+              <span className="font-black">{currentShop.name}</span>
+            </span>
+            <span className="ml-auto shrink-0 rounded-full bg-warning/15 px-2 py-0.5 whitespace-nowrap">
+              {roleRecord?.until
+                ? t("users.agentUntil").replace("{date}", roleRecord.until)
+                : t("role.agent")}
+            </span>
           </div>
         )}
         <header className="flex h-16 items-center gap-4 border-b border-border/60 bg-background/95 backdrop-blur-md shadow-sm px-4 lg:px-6 sticky top-0 z-30">

@@ -1,6 +1,6 @@
 import { Navigate } from "react-router-dom";
 import { useUserRole } from "@/hooks/useUserRole";
-import { navigationGroups } from "@/config/navigation";
+import { navigationGroups, isAgentScreen } from "@/config/navigation";
 
 interface RoleGuardProps {
   path: string;
@@ -15,6 +15,12 @@ export default function RoleGuard({ path, children }: RoleGuardProps) {
 
   // If no role yet (shops not loaded), show children (Dashboard will handle empty state)
   if (!role) return <>{children}</>;
+
+  // A rep's screen holds the four shop tools they were sent for. Typing in the
+  // address of the till or the money reports must not put them there either.
+  if (role === "agent" && !isAgentScreen(path)) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   // Find if this path requires a specific permission from navigation config
   let requiredPermission: any = null;
