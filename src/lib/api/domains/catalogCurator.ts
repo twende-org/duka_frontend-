@@ -14,6 +14,7 @@
  *   POST   /api/v1/catalog/master-products/{id}/publish|reject|restore/
  *   GET    /api/v1/catalog/edits/?days&user&row             (lead)
  *   GET    /api/v1/catalog/credits/?days&user&status        (platform admin)
+ *   GET    /api/v1/catalog/credits/mine/                    (the typist themself)
  *   POST   /api/v1/catalog/credits/pay/                     (platform admin)
  *
  * Reads send snake_case query params, writes send camelCase bodies — the split
@@ -592,6 +593,7 @@ export interface PayoutPerson {
   void: number;
   openAmount: number;
   paidAmount: number;
+  voidAmount: number;
   bundlesReady: number;
   waitingRows: number;
   nextBundleIn: number;
@@ -616,6 +618,13 @@ export interface PayoutCredit {
 
 export interface PayoutBoard {
   people: PayoutPerson[];
+  credits: PayoutCredit[];
+  rate: PayoutRate;
+}
+
+/** A whole team, or one person's own `me` line: the board shape is shared on purpose. */
+export interface PayoutTally {
+  me: PayoutPerson;
   credits: PayoutCredit[];
   rate: PayoutRate;
 }
@@ -652,6 +661,7 @@ function fromApiPayoutPerson(raw: unknown): PayoutPerson {
     void: numOf(row.void),
     openAmount: numOf(row.openAmount),
     paidAmount: numOf(row.paidAmount),
+    voidAmount: numOf(row.voidAmount),
     bundlesReady: numOf(row.bundlesReady),
     waitingRows: numOf(row.waitingRows),
     nextBundleIn: numOf(row.nextBundleIn),
@@ -678,24 +688,28 @@ function fromApiPayoutCredit(raw: unknown): PayoutCredit {
   };
 }
 
+function fromApiPayoutRate(raw: unknown): PayoutRate {
+  const rate = isRecord(raw) ? raw : {};
+  return {
+    bundleRows: numOf(rate.bundleRows, 50),
+    bundleAmount: numOf(rate.bundleAmount, 10000),
+    rowValue: numOf(rate.rowValue, 200),
+    currency: stringOr(rate.currency, "TZS"),
+  };
+}
+
 export async function fetchPayoutBoard(
   query: { days?: number; user?: string; status?: string } = {},
 ): Promise<PayoutBoard> {
   const body = await getApiClient().get<Record<string, unknown>>(CREDITS_PATH, {
     query: { days: query.days, user: query.user, status: query.status },
   });
-  const rate = isRecord(body?.rate) ? body.rate : {};
   const people = Array.isArray(body?.people) ? body.people : [];
   const credits = Array.isArray(body?.credits) ? body.credits : [];
   return {
     people: people.map(fromApiPayoutPerson),
     credits: credits.map(fromApiPayoutCredit),
-    rate: {
-      bundleRows: numOf(rate.bundleRows, 50),
-      bundleAmount: numOf(rate.bundleAmount, 10000),
-      rowValue: numOf(rate.rowValue, 200),
-      currency: stringOr(rate.currency, "TZS"),
-    },
+    rate: fromApiPayoutRate(body?.rate),
   };
 }
 
@@ -704,6 +718,26 @@ export async function fetchPayoutBoard(
  * it exists for the day someone leaves: rows that will never reach 50 should be paid
  * rather than owed forever.
  */
+/**
+ * The signed-in typist's own tally, for the desk they file from.
+ *
+ * There is deliberately no person in the arguments: the server answers about whoever
+ * holds the token, so a desk cannot be pointed at a colleague's earnings. Same shapes
+ * as the payout board, which means the figure a typist reads is the figure the owner
+ * pays — one query, not two copies of a rule.
+ */
+export async function fetchMyPayoutTally(query: { days?: number } = {}): Promise<PayoutTally> {
+  const body = await getApiClient().get<Record<string, unknown>>(`${CREDITS_PATH}mine/`, {
+    query: { days: query.days },
+  });
+  const credits = Array.isArray(body?.credits) ? body.credits : [];
+  return {
+    me: fromApiPayoutPerson(body?.me),
+    credits: credits.map(fromApiPayoutCredit),
+    rate: fromApiPayoutRate(body?.rate),
+  };
+}
+
 export async function payCatalogCredits(input: {
   earner: string;
   reference: string;

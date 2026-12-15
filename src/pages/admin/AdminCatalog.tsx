@@ -35,6 +35,7 @@ import {
   type FieldValues,
 } from "@/components/admin/CatalogDetailFields";
 import { CatalogShelfDialog } from "@/components/admin/CatalogShelfDialog";
+import CatalogEarningsCard from "@/components/admin/CatalogEarningsCard";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { useAppSelector } from "@/store/hooks";
 import { cn, toSafeDate } from "@/lib/utils";
@@ -150,6 +151,7 @@ export default function AdminCatalog() {
   const [sectionsReady, setSectionsReady] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [tallyVersion, setTallyVersion] = useState(0);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<CatalogRow | null>(null);
@@ -282,6 +284,9 @@ export default function AdminCatalog() {
   function reload() {
     loadRows();
     fetchCatalogSections().then(setSections).catch(() => undefined);
+    // What the desk is owed moves with every row a lead accepts, so the tally is
+    // refreshed with the table rather than left to a timer that drifts behind the work.
+    setTallyVersion((prev) => prev + 1);
   }
 
   async function runOnRow(id: string, action: () => Promise<CatalogRow | void>, done: () => void) {
@@ -705,6 +710,8 @@ export default function AdminCatalog() {
           {loadError}
         </div>
       )}
+
+      <CatalogEarningsCard version={tallyVersion} />
 
       {hasWork && (
       <div className="flex flex-wrap items-center gap-2">
