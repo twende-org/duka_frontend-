@@ -1220,7 +1220,10 @@ const translations = {
   "admin.catalogShelfHandoff": { sw: "Ongeza zilizobaki kwenye rafu", en: "Add the rest to a shelf list" },
   "admin.catalogAlready": { sw: "Tayari iko kwenye katalogi", en: "Already in the catalogue" },
   "admin.catalogAlreadyPending": { sw: "Tayari inasubiri idhini", en: "Already awaiting approval" },
-  "admin.catalogClashEditInstead": { sw: "Hariri ile badala ya kuongeza nyingine", en: "Edit that row instead of adding another" },
+  "admin.catalogClashSpelling": { sw: "Iko tayari kwenye katalogi, imeandikwa tofauti", en: "Already filed, written a different way" },
+  "admin.catalogClashOpen": { sw: "Fungua mstari huo", en: "Open that row" },
+  "admin.catalogClashOpening": { sw: "Inafungua…", en: "Opening…" },
+  "admin.catalogClashRowGone": { sw: "Mstari huo hautapatikani, utafute kwenye orodha", en: "That row could not be opened, find it in the list" },
 
   // ─── Landing Free Plan ───
   "plan.free": { sw: "Bure", en: "Free" },

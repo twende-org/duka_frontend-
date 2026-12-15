@@ -51,6 +51,7 @@ import {
   draftCatalogRows,
   fetchCatalogClash,
   fetchCatalogEdits,
+  fetchCatalogRow,
   fetchCatalogRows,
   fetchCatalogSections,
   fetchCatalogWords,
@@ -160,6 +161,7 @@ export default function AdminCatalog() {
   const [saving, setSaving] = useState(false);
   const [wordForm, setWordForm] = useState<{ name: string; nameSw: string } | null>(null);
   const [clash, setClash] = useState<CatalogClashAnswer | null>(null);
+  const [clashOpening, setClashOpening] = useState<string | null>(null);
 
   // The camera path for one row: the photo that was read, what it answered, and the
   // extra products it found that belong in the shelf list instead of this form.
@@ -442,6 +444,22 @@ export default function AdminCatalog() {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setWordBusy(false);
+    }
+  }
+
+  /**
+   * A duplicate warning is only useful if it ends somewhere. Naming a row and telling the typist
+   * to go find it sends them hunting through a fifty-row table, which is how a product that is
+   * already filed gets typed a second time out of frustration.
+   */
+  async function openClashedRow(target: CatalogDraftClash, trigger: HTMLElement | null) {
+    setClashOpening(target.reason);
+    try {
+      openEdit(await fetchCatalogRow(target.rowId), trigger);
+    } catch {
+      toast.error(t("admin.catalogClashRowGone"));
+    } finally {
+      setClashOpening(null);
     }
   }
 
@@ -810,7 +828,13 @@ export default function AdminCatalog() {
                 <FormError text={errors.brand} />
               </div>
             </div>
-            <ClashNote clash={clash?.name ?? null} t={t} />
+            <ClashNote
+              clash={clash?.name ?? null}
+              typedName={draft.name}
+              opening={clashOpening === "name"}
+              onOpen={(found) => openClashedRow(found, null)}
+              t={t}
+            />
 
             <div>
               <Label htmlFor="catalog-category" className="mb-1 block">{t("admin.catalogFieldCategory")}</Label>
@@ -896,7 +920,13 @@ export default function AdminCatalog() {
                   onChange={(event) => setDraft({ ...draft, barcode: event.target.value })}
                   placeholder="6001234567899" />
                 <FormError text={errors.barcode} />
-                <ClashNote clash={clash?.barcode ?? null} t={t} />
+                <ClashNote
+                  clash={clash?.barcode ?? null}
+                  typedName=""
+                  opening={clashOpening === "barcode"}
+                  onOpen={(found) => openClashedRow(found, null)}
+                  t={t}
+                />
               </div>
               <div>
                 <Label htmlFor="catalog-warranty" className="mb-1 block">{t("admin.catalogFieldWarranty")}</Label>
@@ -1007,16 +1037,55 @@ function FormError({ text }: { text?: string }) {
  * The colour carries the difference the typist acts on: a live row means the product is
  * already on the shelf and only the price is missing, a pending one means somebody else
  * is mid-flight on the same row and the two filings need settling.
+ *
+ * A third case needs its own sentence. When the guard matched on folded identity while the
+ * typed text differs, nothing is missing from the catalog — the same size was simply written
+ * another way. Saying "already filed" alone reads as an accusation and sends the typist to
+ * invent a new name for a product that already exists, which is how near-duplicates get in.
  */
-function ClashNote({ clash, t }: { clash: CatalogDraftClash | null; t: TFunction }) {
+function ClashNote({
+  clash,
+  typedName,
+  opening,
+  onOpen,
+  t,
+}: {
+  clash: CatalogDraftClash | null;
+  typedName: string;
+  opening: boolean;
+  onOpen: (clash: CatalogDraftClash) => void;
+  t: TFunction;
+}) {
   if (!clash) return null;
   const pending = clash.reviewStatus === "pending";
+  const drift = clash.sameSpelling === false;
   return (
-    <p className={cn("mt-1 text-[11px] leading-tight", pending ? "text-warning" : "text-destructive")}>
-      {t(pending ? "admin.catalogAlreadyPending" : "admin.catalogAlready")}
-      <span className="font-medium"> {clash.rowName}</span>
-      <span className="text-muted-foreground"> — {t("admin.catalogClashEditInstead")}</span>
-    </p>
+    <div
+      className={cn(
+        "mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-md border px-2.5 py-1.5 text-[11px] leading-snug",
+        pending ? "border-warning/30 bg-warning/5 text-warning" : "border-destructive/30 bg-destructive/5 text-destructive",
+      )}
+    >
+      <span className="min-w-0 flex-1">
+        {drift ? t("admin.catalogClashSpelling") : t(pending ? "admin.catalogAlreadyPending" : "admin.catalogAlready")}{" "}
+        <span className="font-semibold">{clash.rowName}</span>
+        {drift && typedName.trim() ? (
+          <span className="text-muted-foreground"> ← {typedName.trim()}</span>
+        ) : null}
+      </span>
+      <button
+        type="button"
+        disabled={opening}
+        onClick={() => onOpen(clash)}
+        className={cn(
+          "inline-flex h-8 shrink-0 items-center rounded-md border px-2.5 font-semibold transition-opacity",
+          pending ? "border-warning/40" : "border-destructive/40",
+          opening ? "opacity-60" : "hover:opacity-80",
+        )}
+      >
+        {opening ? t("admin.catalogClashOpening") : t("admin.catalogClashOpen")}
+      </button>
+    </div>
   );
 }
 

@@ -147,6 +147,12 @@ export interface CatalogDraftClash {
   rowId: string;
   rowName: string;
   reviewStatus: CatalogReview;
+  /**
+   * False when the guard matched on folded identity while the typed text differs — the size
+   * written another way, not a second product. The desk needs the two apart: one is a spelling
+   * the typist can adopt, the other is a row that already exists and must be opened.
+   */
+  sameSpelling?: boolean;
 }
 
 /**
@@ -303,6 +309,7 @@ function fromApiClash(raw: unknown): CatalogDraftClash | null {
     rowId: stringOr(raw.rowId),
     rowName: stringOr(raw.rowName),
     reviewStatus: reviewOf(raw.reviewStatus),
+    sameSpelling: typeof raw.sameSpelling === "boolean" ? raw.sameSpelling : undefined,
   };
 }
 
@@ -515,6 +522,12 @@ export async function fetchCatalogClash(input: {
 
 export async function createCatalogRow(draft: CatalogRowDraft): Promise<CatalogRow> {
   const body = await getApiClient().post<unknown>(ROWS_PATH, draft);
+  return fromApiCatalogRow(body);
+}
+
+/** The row a duplicate warning points at, read by itself so the desk can open it. */
+export async function fetchCatalogRow(id: string): Promise<CatalogRow> {
+  const body = await getApiClient().get<unknown>(`${ROWS_PATH}${encodeURIComponent(id)}/`);
   return fromApiCatalogRow(body);
 }
 
