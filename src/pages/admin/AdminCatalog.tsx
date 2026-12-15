@@ -25,9 +25,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader } from "@/components/common/Loader";
@@ -132,7 +129,7 @@ function formatDate(value?: string): string {
 }
 
 export default function AdminCatalog() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const me = useAppSelector((state) => state.auth.user);
   const isLead = Boolean(me?.isCatalogLead || me?.isStaff);
 
@@ -162,6 +159,14 @@ export default function AdminCatalog() {
   const [wordForm, setWordForm] = useState<{ name: string; nameSw: string } | null>(null);
   const [clash, setClash] = useState<CatalogClashAnswer | null>(null);
   const [clashOpening, setClashOpening] = useState<string | null>(null);
+  // The shelf list is typed against, not scrolled through, and the optional fields only
+  // take room on a wide panel; a phone starts with them folded away.
+  const [wordSearch, setWordSearch] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(true);
+  // Rows filed since the desk was opened. Filing is a batch job, so the form stays open
+  // and keeps the shelf it was given; this is the only thing that says it is working.
+  const [filedStreak, setFiledStreak] = useState(0);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   // The camera path for one row: the photo that was read, what it answered, and the
   // extra products it found that belong in the shelf list instead of this form.
@@ -463,6 +468,33 @@ export default function AdminCatalog() {
     }
   }
 
+  /**
+   * Filing is a batch, not a single act: a typist works down one shelf. The panel therefore
+   * stays open on the shelf it was given with the identity fields emptied, so the next product
+   * starts at the name box rather than back at the add button and the shelf picker.
+   */
+  function keepFiling() {
+    setDraft({ ...emptyDraft(), category: draft.category });
+    setErrors({});
+    setClash(null);
+    setWordForm(null);
+    setWordEditor(null);
+    setAttachPhoto(true);
+    clearPhoto();
+    setFiledStreak((prev) => prev + 1);
+    nameRef.current?.focus();
+  }
+
+  /**
+   * The shelf decides which details the form then asks for, so picking one on a phone opens
+   * the folded block instead of hiding the reason for filing behind a tap.
+   */
+  function pickWord(word: CatalogWord) {
+    setDraft({ ...draft, category: word.id });
+    setWordSearch("");
+    if (word.fields.length) setDetailsOpen(true);
+  }
+
   function openCreate(trigger: HTMLElement | null) {
     lastTriggerRef.current = trigger;
     setEditing(null);
@@ -470,6 +502,9 @@ export default function AdminCatalog() {
     setErrors({});
     setWordForm(null);
     setWordEditor(null);
+    setWordSearch("");
+    setDetailsOpen(!window.matchMedia("(max-width: 640px)").matches);
+    setFiledStreak(0);
     setAttachPhoto(true);
     clearPhoto();
     setDialogOpen(true);
@@ -486,6 +521,8 @@ export default function AdminCatalog() {
     setErrors({});
     setWordForm(null);
     setWordEditor(null);
+    setWordSearch("");
+    setDetailsOpen(true);
     clearPhoto();
     setDialogOpen(true);
   }
@@ -515,11 +552,14 @@ export default function AdminCatalog() {
         if (editing.categoryId && editing.categoryId === payload.category) delete changes.category;
         await updateCatalogRow(editing.id, changes);
         toast.success(t("admin.catalogSavedToast"));
+        closeDialog();
       } else {
         await createCatalogRow(payload);
         toast.success(t("admin.catalogFiledToast"));
+        // The next product usually belongs on the same shelf, so the desk stays open on it
+        // rather than sending the typist back through the add button for the fortieth row.
+        keepFiling();
       }
-      closeDialog();
       reload();
     } catch (error) {
       const map = fieldErrorsOf(error);
@@ -568,6 +608,24 @@ export default function AdminCatalog() {
   // seed or medicine who is offered a serial switch learns to ignore the ones they need. A
   // row that already carries the flag keeps the switch visible, so an edit cannot hide it.
   const serialTracked = Boolean(pickedWord?.tracksSerials) || draft.requiresImei;
+  // A section carries dozens of shelf words, and scrolling a dropdown to find one is the
+  // slowest part of filing. Typing three letters and tapping is not, and with nothing typed
+  // the busiest shelves come to the typist rather than the alphabet.
+  // The API label carries both spellings ("Mafuta ya Kupikia (Cooking Oil)"); a chip on a
+  // phone has room for the one the typist reads, and the search still matches both.
+  const wordName = (word: CatalogWord) => (lang === "sw" ? word.nameSw || word.name : word.name) || word.label;
+  const wordNeedle = wordSearch.trim().toLowerCase();
+  const wordChoices = (wordNeedle
+    ? groupedWords.filter((word) => word.label.toLowerCase().includes(wordNeedle)
+        || word.name.toLowerCase().includes(wordNeedle)
+        || word.nameSw.toLowerCase().includes(wordNeedle)).sort((a, b) => b.rows - a.rows)
+    : [...groupedWords].sort((a, b) => b.rows - a.rows)
+  ).slice(0, wordNeedle ? 30 : 12);
+  // How much of the optional block is actually filled, so a collapsed one on a phone
+  // still says whether there is anything inside it.
+  const detailCount = [draft.barcode, draft.defaultWarranty, draft.imageUrl]
+    .filter((value) => String(value || "").trim()).length
+    + Object.values(draft.attributes ?? {}).filter((value) => String(value || "").trim()).length;
   const pendingCount = section?.pending ?? 0;
   const from = rows.length ? (page - 1) * PAGE_SIZE + 1 : 0;
   const to = (page - 1) * PAGE_SIZE + rows.length;
@@ -767,23 +825,30 @@ export default function AdminCatalog() {
             <DialogTitle>
               {editing ? t("admin.catalogFormEditTitle") : t("admin.catalogFormTitle")}
             </DialogTitle>
+            {!editing && filedStreak > 0 && (
+              <p className="text-xs text-muted-foreground" role="status">
+                {t("admin.catalogFiledStreak")} {filedStreak}
+              </p>
+            )}
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-1.5">
             {!editing && (
-              <div className="rounded-md border border-border/60 p-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="min-w-0 truncate text-sm font-medium">{t("admin.catalogPhotoTitle")}</p>
+              <div className="rounded-md bg-muted/40 px-2 py-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="min-w-0 flex-1 basis-32 truncate text-xs text-muted-foreground">
+                    {t("admin.catalogPhotoTitle")}
+                  </p>
                   {photoBusy ? (
                     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <Loader size={12} />{t("admin.catalogPhotoReading")}
                     </span>
                   ) : (
                     <div className="flex gap-1.5">
-                      <Button type="button" size="sm" variant="outline" className="gap-1.5"
+                      <Button type="button" size="sm" variant="outline" className="h-9 gap-1.5"
                         onClick={() => setPhotoCameraOpen(true)}>
                         <Camera className="h-3.5 w-3.5" />{t("admin.catalogPhotoCamera")}
                       </Button>
-                      <Button type="button" size="sm" variant="outline" className="gap-1.5"
+                      <Button type="button" size="sm" variant="outline" className="h-9 gap-1.5"
                         onClick={() => photoUploadRef.current?.click()}>
                         <ImageUp className="h-3.5 w-3.5" />{t("admin.catalogPhotoUpload")}
                       </Button>
@@ -793,23 +858,27 @@ export default function AdminCatalog() {
                 {/* The two buttons name themselves; the longer guidance is for the wider panel. */}
                 <p className="mt-1 hidden text-xs text-muted-foreground sm:block">{t("admin.catalogPhotoHint")}</p>
                 {photoNotice && (
-                  <p className="mt-1.5 text-xs text-warning" role="status">{photoNotice}</p>
+                  <p className="mt-1 text-xs text-warning" role="status">{photoNotice}</p>
                 )}
                 {!photoBusy && (shelfExtra?.length ?? 0) > 0 && (
                   <button type="button" onClick={openShelfWithExtras}
-                    className="mt-2 flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+                    className="mt-1 flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
                     <Sparkles className="h-3.5 w-3.5" />
                     {t("admin.catalogShelfHandoff")} {shelfExtra?.length}
                   </button>
                 )}
               </div>
             )}
+
+            <p className="pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              {t("admin.catalogIdentityGroup")}
+            </p>
             {/* minmax(0,1fr) tracks: a plain grid-cols-2 sizes to each input's intrinsic
                 width (~190px), so two columns push past a phone panel and clip. */}
             <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 [&>div]:min-w-0">
               <div>
                 <Label htmlFor="catalog-name" className="mb-1 block">{t("admin.catalogFieldName")}</Label>
-                <Input id="catalog-name" value={draft.name} autoFocus
+                <Input id="catalog-name" ref={nameRef} value={draft.name} autoFocus
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   placeholder={t("admin.catalogFieldNamePlaceholder")} required />
                 {sizeTracked && (
@@ -837,23 +906,44 @@ export default function AdminCatalog() {
             />
 
             <div>
-              <Label htmlFor="catalog-category" className="mb-1 block">{t("admin.catalogFieldCategory")}</Label>
-              <Select value={draft.category} onValueChange={(value) => setDraft({ ...draft, category: value })}>
-                <SelectTrigger id="catalog-category">
-                  <SelectValue placeholder={t("admin.catalogFieldCategoryPlaceholder")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectLabel>{section?.nameSw || section?.name || t("admin.catalogAll")}</SelectLabel>
-                    {groupedWords.map((word) => (
-                      <SelectItem key={word.id} value={word.id}>
-                        {word.label}
-                        {word.rows > 0 && <span className="ml-1 text-muted-foreground">({word.rows})</span>}
-                      </SelectItem>
+              <Label htmlFor="catalog-word" className="mb-1 block">{t("admin.catalogFieldCategory")}</Label>
+              {pickedWord ? (
+                <div className="flex h-10 items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-2.5">
+                  <Check className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{wordName(pickedWord)}</span>
+                  <button type="button" onClick={() => { setDraft({ ...draft, category: "" }); setWordSearch(""); }}
+                    className="shrink-0 text-xs font-medium text-muted-foreground hover:text-foreground">
+                    {t("admin.catalogWordChange")}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input id="catalog-word" className="pl-8" value={wordSearch}
+                      onChange={(event) => setWordSearch(event.target.value)}
+                      placeholder={t("admin.catalogWordSearch")} />
+                  </div>
+                  <div className="mt-1.5 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                    {wordChoices.map((word) => (
+                      <button key={word.id} type="button" onClick={() => pickWord(word)}
+                        className={cn(
+                          "inline-flex h-9 max-w-full items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors",
+                          word.id === draft.category
+                            ? "border-primary/50 bg-primary/10 font-medium text-primary"
+                            : "border-border/60 hover:bg-muted/50",
+                        )}
+                      >
+                        <span className="truncate">{wordName(word)}</span>
+                        {word.rows > 0 && <span className="shrink-0 text-muted-foreground">{word.rows}</span>}
+                      </button>
                     ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+                  </div>
+                  {!wordChoices.length && (
+                    <p className="mt-1 text-xs text-muted-foreground">{t("admin.catalogWordNoMatch")}</p>
+                  )}
+                </>
+              )}
               <FormError text={errors.category} />
               {!wordForm && isLead && (
                 <button type="button" onClick={() => setWordForm({ name: "", nameSw: "" })}
@@ -903,76 +993,97 @@ export default function AdminCatalog() {
               )}
             </div>
 
-            {/* What this category asks a product to say about itself — the typist's
-                reason for filing the row instead of the merchant typing it themselves. */}
-            <CatalogDetailFields
-              fields={pickedWord?.fields ?? []}
-              values={draft.attributes ?? {}}
-              onChange={(values) => setDraft({ ...draft, attributes: values })}
-              t={t}
-              idPrefix="row-detail"
-            />
+            {/* Everything past the identity is a bonus a merchant can fill later, so it is
+                one folded block on a phone instead of six more boxes to scroll past. */}
+            <div className="mt-2 rounded-md border border-border/60">
+              <button type="button" onClick={() => setDetailsOpen((prev) => !prev)} aria-expanded={detailsOpen}
+                className="flex w-full items-center gap-2 px-2.5 py-2 text-left">
+                <span className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  {t("admin.catalogDetailsGroup")}
+                </span>
+                {!detailsOpen && detailCount > 0 && (
+                  <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                    {detailCount}
+                  </span>
+                )}
+                <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                  detailsOpen && "rotate-180")} />
+              </button>
+              {detailsOpen && (
+                <div className="space-y-1.5 border-t border-border/60 px-2.5 pb-2.5 pt-1.5">
+                  {/* What this category asks a product to say about itself — the typist's
+                      reason for filing the row instead of the merchant typing it themselves. */}
+                  <CatalogDetailFields
+                    fields={pickedWord?.fields ?? []}
+                    values={draft.attributes ?? {}}
+                    onChange={(values) => setDraft({ ...draft, attributes: values })}
+                    t={t}
+                    idPrefix="row-detail"
+                  />
 
-            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 [&>div]:min-w-0">
-              <div>
-                <Label htmlFor="catalog-barcode" className="mb-1 block">{t("admin.catalogFieldBarcode")}</Label>
-                <Input id="catalog-barcode" inputMode="numeric" value={draft.barcode || ""}
-                  onChange={(event) => setDraft({ ...draft, barcode: event.target.value })}
-                  placeholder="6001234567899" />
-                <FormError text={errors.barcode} />
-                <ClashNote
-                  clash={clash?.barcode ?? null}
-                  typedName=""
-                  opening={clashOpening === "barcode"}
-                  onOpen={(found) => openClashedRow(found, null)}
-                  t={t}
-                />
-              </div>
-              <div>
-                <Label htmlFor="catalog-warranty" className="mb-1 block">{t("admin.catalogFieldWarranty")}</Label>
-                <Input id="catalog-warranty" value={draft.defaultWarranty || ""}
-                  onChange={(event) => setDraft({ ...draft, defaultWarranty: event.target.value })}
-                  placeholder={t("admin.catalogFieldWarrantyPlaceholder")} />
-              </div>
-            </div>
-
-            <div className={`grid items-end gap-3 [&>div]:min-w-0 ${
-              serialTracked ? "grid-cols-[repeat(2,minmax(0,1fr))]" : "grid-cols-1"
-            }`}>
-              <div>
-                <Label htmlFor="catalog-image" className="mb-1 block">{t("admin.catalogFieldImage")}</Label>
-                <Input id="catalog-image" value={draft.imageUrl || ""}
-                  onChange={(event) => setDraft({ ...draft, imageUrl: event.target.value })}
-                  placeholder="https://…" />
-                <FormError text={errors.imageUrl} />
-              </div>
-
-              {/* Same height as the input beside it, so the two cells sit on one line. */}
-              {serialTracked && (
-                <div>
-                  <Label htmlFor="catalog-imei" className="mb-1 block">{t("admin.catalogFieldImei")}</Label>
-                  <div className="flex h-10 items-center gap-2 rounded-md border border-border/60 px-2.5">
-                    <Switch id="catalog-imei" className="shrink-0" checked={draft.requiresImei}
-                      onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
-                    <span className="truncate text-[11px] leading-tight text-muted-foreground">
-                      {t("admin.catalogFieldImeiHint")}
-                    </span>
+                  <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 [&>div]:min-w-0">
+                    <div>
+                      <Label htmlFor="catalog-barcode" className="mb-1 block">{t("admin.catalogFieldBarcode")}</Label>
+                      <Input id="catalog-barcode" inputMode="numeric" value={draft.barcode || ""}
+                        onChange={(event) => setDraft({ ...draft, barcode: event.target.value })}
+                        placeholder="6001234567899" />
+                      <FormError text={errors.barcode} />
+                      <ClashNote
+                        clash={clash?.barcode ?? null}
+                        typedName=""
+                        opening={clashOpening === "barcode"}
+                        onOpen={(found) => openClashedRow(found, null)}
+                        t={t}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="catalog-warranty" className="mb-1 block">{t("admin.catalogFieldWarranty")}</Label>
+                      <Input id="catalog-warranty" value={draft.defaultWarranty || ""}
+                        onChange={(event) => setDraft({ ...draft, defaultWarranty: event.target.value })}
+                        placeholder={t("admin.catalogFieldWarrantyPlaceholder")} />
+                    </div>
                   </div>
+
+                  <div className={`grid items-end gap-3 [&>div]:min-w-0 ${
+                    serialTracked ? "grid-cols-[repeat(2,minmax(0,1fr))]" : "grid-cols-1"
+                  }`}>
+                    <div>
+                      <Label htmlFor="catalog-image" className="mb-1 block">{t("admin.catalogFieldImage")}</Label>
+                      <Input id="catalog-image" value={draft.imageUrl || ""}
+                        onChange={(event) => setDraft({ ...draft, imageUrl: event.target.value })}
+                        placeholder="https://…" />
+                      <FormError text={errors.imageUrl} />
+                    </div>
+
+                    {/* Same height as the input beside it, so the two cells sit on one line. */}
+                    {serialTracked && (
+                      <div>
+                        <Label htmlFor="catalog-imei" className="mb-1 block">{t("admin.catalogFieldImei")}</Label>
+                        <div className="flex h-10 items-center gap-2 rounded-md border border-border/60 px-2.5">
+                          <Switch id="catalog-imei" className="shrink-0" checked={draft.requiresImei}
+                            onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
+                          <span className="truncate text-[11px] leading-tight text-muted-foreground">
+                            {t("admin.catalogFieldImeiHint")}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {photoDraft && (
+                    <div className="flex items-center gap-2.5">
+                      <img src={photoDraft.dataUrl} alt="" className="h-10 w-10 shrink-0 rounded-md border object-cover" />
+                      <div className="flex flex-1 items-center justify-between gap-3 rounded-md border border-border/60 px-2.5 py-1">
+                        <Label htmlFor="catalog-attach" className="cursor-pointer text-xs">
+                          {t("admin.catalogPhotoAttach")}
+                        </Label>
+                        <Switch id="catalog-attach" checked={attachPhoto} onCheckedChange={setAttachPhoto} />
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-
-            {photoDraft && (
-              <div className="flex items-center gap-2.5">
-                <img src={photoDraft.dataUrl} alt="" className="h-10 w-10 shrink-0 rounded-md border object-cover" />
-                <div className="flex flex-1 items-center justify-between gap-3 rounded-md border border-border/60 px-2.5 py-1">
-                  <Label htmlFor="catalog-attach" className="cursor-pointer text-xs">
-                    {t("admin.catalogPhotoAttach")}
-                  </Label>
-                  <Switch id="catalog-attach" checked={attachPhoto} onCheckedChange={setAttachPhoto} />
-                </div>
-              </div>
-            )}
 
             {/* The submit button already reads "Tuma kwa Idhini", so this explanation waits for the wider panel. */}
             <p className="hidden text-xs text-muted-foreground sm:block">{t("admin.catalogFormFootnote")}</p>
