@@ -17,24 +17,6 @@ import CatalogStagingSheet from "./CatalogStagingSheet";
 import { Pill } from "./Pill";
 import { toSerialItems } from "@/lib/serials";
 
-/** The seeded electronics catalog; real rows from the API are merged in. */
-const FALLBACK_CATEGORIES = [
-  "Smartphones",
-  "Feature Phones",
-  "Tablets",
-  "Laptops",
-  "Chargers & Cables",
-  "Power Banks",
-  "Audio",
-  "Smartwatches",
-  "Memory Cards",
-  "Flash Drives",
-  "Screen Protectors",
-  "Phone Cases",
-  "Networking",
-  "Laptop Accessories",
-];
-
 /** Category names live in the backend data; these translate the known ones. */
 const CATEGORY_KEYS: Record<string, TranslationKey> = {
   "Smartphones": "catalog.cat.smartphones",
@@ -95,12 +77,12 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   /**
    * Rails come from the whole lane, not from the rows this dialog has fetched:
    * words that only exist on page four used to be unreachable, and the rail
-   * rewrote itself on every scroll. Before the facet read answers, the seeded
-   * electronics words keep the picker usable.
+   * rewrote itself on every scroll. A vertical nobody has filed answers with no
+   * rails at all — the seeded electronics list used to sit here, so a farm shop
+   * opening this picker was handed "Simu Janja" pills to filter by.
    */
   const categories = useMemo(() => {
-    const fromApi = facets.data?.categories.map((facet) => facet.name) ?? [];
-    const seen = new Set<string>(fromApi.length ? fromApi : FALLBACK_CATEGORIES);
+    const seen = new Set<string>(facets.data?.categories.map((facet) => facet.name) ?? []);
     for (const row of catalogRows) if (row.categoryName) seen.add(row.categoryName);
     return [...seen];
   }, [facets.data, catalogRows]);
@@ -127,6 +109,42 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   }, [facets.data, catalogRows]);
 
   const stagedCount = Object.keys(staged).length;
+
+  /**
+   * An empty picker has three different honest answers, and a merchant decides
+   * what to do next from whichever one they get: a vertical nobody has filed yet,
+   * a shop whose setup picks match no vertical, or a filter that matched nothing.
+   * The backend names the lanes and counts the rows inside them so the wording can
+   * claim exactly what is true — "Kilimo is not filed yet" only when it is empty.
+   */
+  const filtersOn = Boolean(debouncedSearch.trim() || category || brand);
+  const laneNames = (facets.data?.lanes ?? [])
+    .map((lane) => lane.nameSw || lane.name)
+    .filter(Boolean)
+    .join(" · ");
+
+  const clearFilters = () => {
+    setSearch("");
+    setCategory("");
+    setBrand("");
+  };
+
+  const emptyState = (() => {
+    if (filtersOn) {
+      return { title: t("catalog.noResults"), hint: "", offerClear: true };
+    }
+    if (laneNames && facets.data?.rows === 0) {
+      return {
+        title: t("catalog.laneEmpty").replace("{lanes}", laneNames),
+        hint: t("catalog.laneEmptyHint"),
+        offerClear: false,
+      };
+    }
+    if (facets.data && !facets.data.lanes.length) {
+      return { title: t("catalog.noLanes"), hint: t("catalog.noLanesHint"), offerClear: false };
+    }
+    return { title: t("catalog.noResults"), hint: "", offerClear: false };
+  })();
 
   const toggleStaged = (row: MasterCatalogProduct) => {
     setStaged((current) => {
@@ -161,6 +179,9 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
     setBrand("");
   };
 
+  /** Neither read has answered yet: the rails and the shelf are both still unknown. */
+  const waiting = catalogRows.length === 0 && (isLoading || facets.isLoading);
+
   return (
     <>
       <Dialog open={open} onOpenChange={(v) => { if (!v) closeAll(); }}>
@@ -182,39 +203,51 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
                 className="h-11 rounded-xl bg-background pl-9 text-sm"
               />
             </div>
-            <div className="space-y-2">
-              <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                <Pill active={!category} onClick={() => setCategory("")}>{t("catalog.allCategories")}</Pill>
-                {categories.map((name) => (
-                  <Pill key={name} active={category === name} onClick={() => setCategory(category === name ? "" : name)}>
-                    {categoryLabel(name)}
-                  </Pill>
-                ))}
-              </div>
-              {brands.length > 1 && (
+            {(categories.length > 0 || brands.length > 1) && (
+              <div className="space-y-2">
                 <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  <Pill active={!brand} onClick={() => setBrand("")}>{t("catalog.allBrands")}</Pill>
-                  {brands.map((name) => (
-                    <Pill key={name} active={brand === name} onClick={() => setBrand(brand === name ? "" : name)}>
-                      {name}
+                  <Pill active={!category} onClick={() => setCategory("")}>{t("catalog.allCategories")}</Pill>
+                  {categories.map((name) => (
+                    <Pill key={name} active={category === name} onClick={() => setCategory(category === name ? "" : name)}>
+                      {categoryLabel(name)}
                     </Pill>
                   ))}
                 </div>
-              )}
-            </div>
+                {brands.length > 1 && (
+                  <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    <Pill active={!brand} onClick={() => setBrand("")}>{t("catalog.allBrands")}</Pill>
+                    {brands.map((name) => (
+                      <Pill key={name} active={brand === name} onClick={() => setBrand(brand === name ? "" : name)}>
+                        {name}
+                      </Pill>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </DialogHeader>
 
           <div className="min-h-0 overflow-y-auto pb-28">
-            {isLoading && catalogRows.length === 0 ? (
+            {waiting ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {Array.from({ length: 10 }).map((_, i) => (
                   <div key={i} className="h-40 animate-pulse rounded-2xl bg-muted/40" />
                 ))}
               </div>
             ) : catalogRows.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border/50 py-16 text-center">
+              <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border/50 px-5 py-14 text-center">
                 <PackagePlus className="mb-3 h-10 w-10 text-muted-foreground/30" />
-                <p className="font-semibold text-muted-foreground">{t("catalog.noResults")}</p>
+                <p className="text-sm font-bold text-foreground">{emptyState.title}</p>
+                {emptyState.hint && (
+                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground">
+                    {emptyState.hint}
+                  </p>
+                )}
+                {emptyState.offerClear && (
+                  <Button variant="outline" size="sm" className="mt-4 rounded-xl" onClick={clearFilters}>
+                    {t("catalog.clearFilters")}
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">

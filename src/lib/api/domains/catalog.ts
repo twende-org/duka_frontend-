@@ -178,9 +178,20 @@ export interface CatalogFacet {
   count: number;
 }
 
+/** One catalogue vertical the shop was placed in, from `CatalogSection`. */
+export interface CatalogLane {
+  key: string;
+  name: string;
+  nameSw: string;
+}
+
 export interface CatalogFacets {
   categories: CatalogFacet[];
   brands: CatalogFacet[];
+  /** Empty when the shop's setup picks match no vertical — that is browse-everything. */
+  lanes: CatalogLane[];
+  /** Rows filed in those lanes, so an empty picker can say why it is empty. */
+  rows: number;
 }
 
 /**
@@ -207,12 +218,22 @@ export async function getCatalogFacets(params: {
       count: typeof raw.count === "number" ? raw.count : 0,
     };
   };
-  const rows = (key: keyof CatalogFacets): CatalogFacet[] =>
+  const rows = (key: "categories" | "brands"): CatalogFacet[] =>
     (Array.isArray(body?.[key]) ? (body[key] as unknown[]) : [])
       .map(facetRow)
       .filter((row): row is CatalogFacet => row !== null);
 
-  return { categories: rows("categories"), brands: rows("brands") };
+  const lanes = (Array.isArray(body?.lanes) ? (body.lanes as unknown[]) : [])
+    .filter(isRecord)
+    .map((lane) => ({ key: stringOr(lane.key), name: stringOr(lane.name), nameSw: stringOr(lane.nameSw) }))
+    .filter((lane) => lane.key);
+
+  return {
+    categories: rows("categories"),
+    brands: rows("brands"),
+    lanes,
+    rows: typeof body?.rows === "number" ? body.rows : 0,
+  };
 }
 
 export interface TapToAddLine {
