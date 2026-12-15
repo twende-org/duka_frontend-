@@ -546,6 +546,10 @@ export default function AdminCatalog() {
   // A row is known by brand + name, so on a shelf that carries a size the size has to be
   // in the name or the second one is refused as a duplicate of the first.
   const sizeTracked = (pickedWord?.fields ?? []).some((field) => field.key === "size");
+  // Counting units one by one is a property of the shelf, not of the form: a typist filing
+  // seed or medicine who is offered a serial switch learns to ignore the ones they need. A
+  // row that already carries the flag keeps the switch visible, so an edit cannot hide it.
+  const serialTracked = Boolean(pickedWord?.tracksSerials) || draft.requiresImei;
   const pendingCount = section?.pending ?? 0;
   const from = rows.length ? (page - 1) * PAGE_SIZE + 1 : 0;
   const to = (page - 1) * PAGE_SIZE + rows.length;
@@ -902,7 +906,9 @@ export default function AdminCatalog() {
               </div>
             </div>
 
-            <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] items-end gap-3 [&>div]:min-w-0">
+            <div className={`grid items-end gap-3 [&>div]:min-w-0 ${
+              serialTracked ? "grid-cols-[repeat(2,minmax(0,1fr))]" : "grid-cols-1"
+            }`}>
               <div>
                 <Label htmlFor="catalog-image" className="mb-1 block">{t("admin.catalogFieldImage")}</Label>
                 <Input id="catalog-image" value={draft.imageUrl || ""}
@@ -912,16 +918,18 @@ export default function AdminCatalog() {
               </div>
 
               {/* Same height as the input beside it, so the two cells sit on one line. */}
-              <div>
-                <Label htmlFor="catalog-imei" className="mb-1 block">{t("admin.catalogFieldImei")}</Label>
-                <div className="flex h-10 items-center gap-2 rounded-md border border-border/60 px-2.5">
-                  <Switch id="catalog-imei" className="shrink-0" checked={draft.requiresImei}
-                    onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
-                  <span className="truncate text-[11px] leading-tight text-muted-foreground">
-                    {t("admin.catalogFieldImeiHint")}
-                  </span>
+              {serialTracked && (
+                <div>
+                  <Label htmlFor="catalog-imei" className="mb-1 block">{t("admin.catalogFieldImei")}</Label>
+                  <div className="flex h-10 items-center gap-2 rounded-md border border-border/60 px-2.5">
+                    <Switch id="catalog-imei" className="shrink-0" checked={draft.requiresImei}
+                      onCheckedChange={(value) => setDraft({ ...draft, requiresImei: value })} />
+                    <span className="truncate text-[11px] leading-tight text-muted-foreground">
+                      {t("admin.catalogFieldImeiHint")}
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {photoDraft && (

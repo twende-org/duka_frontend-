@@ -173,6 +173,7 @@ describe("shelf words and their details", () => {
       body: {
         categories: [{
           id: "w-1", name: "Cooking Oil", nameSw: "Mafuta ya Kupikia", rows: 12, ownFields: true,
+          tracksSerials: true,
           fields: [{ key: "volume", sw: "Kiasi (ml/l)", en: "Volume", required: true }],
         }],
       },
@@ -182,6 +183,16 @@ describe("shelf words and their details", () => {
     expect(word.label).toBe("Mafuta ya Kupikia (Cooking Oil)");
     expect(word.fields).toEqual([{ key: "volume", sw: "Kiasi (ml/l)", en: "Volume", required: true, value: "" }]);
     expect(word.ownFields).toBe(true);
+    expect(word.tracksSerials).toBe(true);
+  });
+
+  it("treats a word that says nothing about serials as untracked", async () => {
+    probe.respond = {
+      status: 200,
+      body: { categories: [{ id: "w-1", name: "Fertilizers", nameSw: "Mbolea", rows: 0 }] },
+    };
+    const [word] = await fetchCatalogWords("agriculture");
+    expect(word.tracksSerials).toBe(false);
   });
 
   it("keeps the shape each detail was given, and ignores one it does not know", async () => {

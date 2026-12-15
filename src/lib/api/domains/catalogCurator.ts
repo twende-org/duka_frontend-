@@ -93,6 +93,8 @@ export interface CatalogWord {
   fields: CatalogField[];
   /** False when the list comes from the vertical's default rather than this word. */
   ownFields: boolean;
+  /** True when this shelf's units are each recorded one by one, so the form asks for a serial. */
+  tracksSerials: boolean;
 }
 
 export interface CatalogRow {
@@ -250,6 +252,7 @@ function fromApiWord(raw: unknown): CatalogWord {
     rows: typeof row.rows === "number" ? row.rows : 0,
     fields: (Array.isArray(row.fields) ? row.fields : []).map(fromApiField),
     ownFields: booleanOr(row.ownFields),
+    tracksSerials: booleanOr(row.tracksSerials),
   };
 }
 
