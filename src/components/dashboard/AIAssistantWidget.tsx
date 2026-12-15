@@ -18,10 +18,13 @@ interface Message {
   content: string;
 }
 
+/** The starter questions. A profit one is only offered to someone the role
+ *  contract lets see profit, so a rep is not prompted to ask what they cannot be
+ *  shown — the answer would come back through the shop's own cost figures. */
 const QUICK_QUESTIONS = [
-  "Mauzo ya leo yapoje?",
-  "Bidhaa gani zinakaribia kuisha?",
-  "Nipe ushauri wa kuongeza faida."
+  { text: "Mauzo ya leo yapoje?", needsProfit: false },
+  { text: "Bidhaa gani zinakaribia kuisha?", needsProfit: false },
+  { text: "Nipe ushauri wa kuongeza faida.", needsProfit: true },
 ];
 
 export function AIAssistantWidget() {
@@ -34,7 +37,7 @@ export function AIAssistantWidget() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
-  const { role } = useUserRole();
+  const { role, permissions } = useUserRole();
 
   const currentShopId = useAppSelector((s) => s.shops.currentShopId);
   const shops = useAppSelector((s) => s.shops.shops);
@@ -281,13 +284,13 @@ export function AIAssistantWidget() {
           {messages.length === 1 && !isLoading && (
             <div className="flex flex-col gap-2 pl-9 fade-in-up" style={{ animationDelay: '200ms' }}>
               <p className="text-xs text-muted-foreground font-medium mb-1">Jaribu kuuliza:</p>
-              {QUICK_QUESTIONS.map((q, i) => (
+              {QUICK_QUESTIONS.filter((q) => !q.needsProfit || permissions.canViewDashboardProfit).map((q, i) => (
                 <button 
                   key={i} 
-                  onClick={() => handleSend(undefined, q)} 
+                  onClick={() => handleSend(undefined, q.text)} 
                   className="flex items-center justify-between w-full text-left text-sm px-4 py-2.5 bg-card hover:bg-primary/5 text-foreground hover:text-primary rounded-xl border border-border/50 transition-all hover:shadow-sm hover:-translate-y-0.5 group"
                 >
-                  {q}
+                  {q.text}
                   <ArrowUpRight className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
                 </button>
               ))}

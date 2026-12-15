@@ -1283,7 +1283,7 @@ const translations = {
   "reports.month": { sw: "Mwezi huu", en: "This Month" },
 
   // ─── Inventory ───
-  "inventory.title": { sw: "Stoo / Inventory", en: "Inventory" },
+  "inventory.title": { sw: "Stoo", en: "Inventory" },
   "inventory.subtitle": { sw: "Simamia viwango vya stoo na mienendo ya kila bidhaa.", en: "Manage stock levels and movements for each product." },
   "inventory.lowStock": { sw: "Stock Pungufu", en: "Low Stock" },
   "inventory.outOfStock": { sw: "Stock Zilizoisha", en: "Out of Stock" },

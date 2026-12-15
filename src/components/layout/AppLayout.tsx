@@ -514,7 +514,10 @@ export default function AppLayout({ children }: AppLayoutProps) {
           })}
         </nav>
 
-        {isAdmin && (
+        {/* A rep came into the merchant's shop to get the shelf right; the platform's
+            own panel is a different building and does not belong on their shop menu.
+            An admin previewing a shop keeps the way back out. */}
+        {isAdmin && (role !== "agent" || testMode) && (
           <div className="px-3 mb-2">
             <Link to="/admin" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-destructive bg-destructive/10 hover:bg-destructive/20 transition-colors">
               <Shield className="h-5 w-5" />Admin Panel
