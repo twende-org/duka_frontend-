@@ -26,9 +26,10 @@
  * read-only; publishing is a call of its own so the server can refuse a lead who
  * is approving their own typing, and name whoever did it.
  *
- * `draftCatalogRows` is the camera shortcut, and it writes nothing: its answer is
+ * `draftCatalogRows` is the camera shortcut, and it files nothing: its answer is
  * drafts that go through the same `createCatalogRow` a typed row uses, so a model's
- * guess stays a typing aid and never a second writer behind the review queue.
+ * guess stays a typing aid and never a second writer behind the review queue. It does
+ * leave the server a note of what it read, which is how those rows are priced later.
  */
 import { getApiClient } from "../index";
 import { booleanOr, optionalString, stringOr, isRecord } from "./catalog";
@@ -143,6 +144,12 @@ export interface CatalogRowDraft {
   defaultWarranty?: string;
   requiresImei?: boolean;
   attributes?: Record<string, string>;
+  /**
+   * "This row came off a photo." A hint only: the server prices a row from the drafts it
+   * handed this person itself, so the flag can move a row to the cheaper rate and never to
+   * the dearer one, and forgetting it costs the typist nothing.
+   */
+  viaAi?: boolean;
 }
 
 /** What the catalogue already holds that a draft would collide with. */
@@ -440,7 +447,8 @@ export async function draftCatalogRows(input: { image: string; section?: string 
  *
  * A draft goes through the same POST as a typed row on purpose, so the cap, the audit
  * trail and the author-cannot-approve rule apply to a model's guess exactly as they do
- * to someone's typing.
+ * to someone's typing. The one thing it sends that a typed row does not is `viaAi`, which
+ * is how a photographed row comes to be paid at the camera rate instead of the typing one.
  */
 export function photoDraftToRowInput(draft: CatalogPhotoDraft, overrides: Partial<CatalogRowDraft> = {}): CatalogRowDraft {
   // The word's details first, then anything else the photo answered: a value the
@@ -459,6 +467,7 @@ export function photoDraftToRowInput(draft: CatalogPhotoDraft, overrides: Partia
     defaultWarranty: overrides.defaultWarranty ?? draft.warranty,
     requiresImei: overrides.requiresImei ?? draft.requiresImei,
     attributes: { ...attributes, ...(overrides.attributes ?? {}) },
+    viaAi: true,
   };
 }
 
@@ -568,9 +577,10 @@ export async function fetchCatalogEdits(query: { days?: number; user?: string; r
 }
 
 /**
- * What the platform owes its typists. 10,000 TZS per 50 products a lead accepted, so
- * one accepted row carries 200 — and only the server decides that, which is why no
- * call below ever sends an amount.
+ * What the platform owes its typists. 10,000 TZS per 50 products a lead accepted, so a row
+ * typed by hand carries 200 — and a row read off a photo carries half, because the platform
+ * paid for the model call that produced it. Only the server decides either number, which is
+ * why no call below ever sends an amount.
  */
 export type PayoutStatus = "open" | "paid" | "void";
 
@@ -578,6 +588,8 @@ export interface PayoutRate {
   bundleRows: number;
   bundleAmount: number;
   rowValue: number;
+  aiBundleAmount: number;
+  aiRowValue: number;
   currency: string;
 }
 
@@ -585,10 +597,14 @@ export interface PayoutPerson {
   earner: string;
   earnerEmail: string;
   filed: number;
+  filedAi: number;
   accepted: number;
   waitingReview: number;
   turnedDown: number;
   open: number;
+  /** Split by rate, because a bundle of photo rows settles for less than one of typed rows. */
+  openAi: number;
+  openManual: number;
   paid: number;
   void: number;
   openAmount: number;
@@ -608,6 +624,8 @@ export interface PayoutCredit {
   status: PayoutStatus;
   masterProductId: string;
   rowName: string;
+  /** True when this row came off a photo, i.e. when it was priced at the camera rate. */
+  viaAi: boolean;
   filedAt?: string;
   decidedAt?: string;
   decidedByEmail: string;
@@ -653,10 +671,13 @@ function fromApiPayoutPerson(raw: unknown): PayoutPerson {
     earner: stringOr(row.earner),
     earnerEmail: stringOr(row.earnerEmail),
     filed: numOf(row.filed),
+    filedAi: numOf(row.filedAi),
     accepted: numOf(row.accepted),
     waitingReview: numOf(row.waitingReview),
     turnedDown: numOf(row.turnedDown),
     open: numOf(row.open),
+    openAi: numOf(row.openAi),
+    openManual: numOf(row.openManual),
     paid: numOf(row.paid),
     void: numOf(row.void),
     openAmount: numOf(row.openAmount),
@@ -679,6 +700,7 @@ function fromApiPayoutCredit(raw: unknown): PayoutCredit {
     status: payoutStatusOf(row.status),
     masterProductId: stringOr(row.masterProductId),
     rowName: stringOr(row.rowName),
+    viaAi: booleanOr(row.viaAi, false),
     filedAt: optionalString(row.filedAt),
     decidedAt: optionalString(row.decidedAt),
     decidedByEmail: stringOr(row.decidedByEmail),
@@ -694,6 +716,8 @@ function fromApiPayoutRate(raw: unknown): PayoutRate {
     bundleRows: numOf(rate.bundleRows, 50),
     bundleAmount: numOf(rate.bundleAmount, 10000),
     rowValue: numOf(rate.rowValue, 200),
+    aiBundleAmount: numOf(rate.aiBundleAmount, 5000),
+    aiRowValue: numOf(rate.aiRowValue, 100),
     currency: stringOr(rate.currency, "TZS"),
   };
 }

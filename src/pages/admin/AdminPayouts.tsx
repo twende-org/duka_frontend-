@@ -63,7 +63,10 @@ function AdminPayouts() {
 
   useEffect(() => { load(); }, [load]);
 
-  const rate = board?.rate ?? { bundleRows: 50, bundleAmount: 10000, rowValue: 200, currency: "TZS" };
+  const rate = board?.rate ?? {
+    bundleRows: 50, bundleAmount: 10000, rowValue: 200,
+    aiBundleAmount: 5000, aiRowValue: 100, currency: "TZS",
+  };
   const people = board?.people ?? [];
   const totalUnpaid = people.reduce((sum, person) => sum + person.openAmount, 0);
 
@@ -78,6 +81,16 @@ function AdminPayouts() {
   const payable = paying
     ? Math.min(requestedRows || 0, paying.open)
     : 0;
+  // What settling `payable` rows actually costs. The server pays the oldest unpaid rows and
+  // sums the value stamped on each, so once a person has both kinds of row a single rate
+  // cannot reproduce the receipt — the screen has to add up the same rows instead.
+  const unpaidOldest = paying
+    ? (board?.credits ?? [])
+        .filter((credit) => credit.earner === paying.earner && credit.status === "open")
+        .slice()
+        .reverse()
+    : [];
+  const payableAmount = unpaidOldest.slice(0, payable).reduce((sum, credit) => sum + credit.amount, 0);
   const shortOfBundle = paying ? payable < rate.bundleRows && !final : false;
   const canConfirm = Boolean(paying) && payable > 0 && reference.trim().length > 0 && !shortOfBundle && !busy;
 
@@ -117,6 +130,12 @@ function AdminPayouts() {
               .replace("{amount}", formatTZS(rate.bundleAmount))
               .replace("{rows}", String(rate.bundleRows))
               .replace("{each}", formatTZS(rate.rowValue))}
+          </p>
+          <p className="text-sm text-muted-foreground mt-1">
+            {t("admin.payoutRateLineAi")
+              .replace("{aiAmount}", formatTZS(rate.aiBundleAmount))
+              .replace("{rows}", String(rate.bundleRows))
+              .replace("{aiEach}", formatTZS(rate.aiRowValue))}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -213,6 +232,7 @@ function AdminPayouts() {
                     <p className="font-semibold text-foreground">{formatTZS(person.openAmount)}</p>
                     <p className="text-xs text-muted-foreground">
                       {person.open} {t("admin.payoutRowsTail")}
+                      {person.openAi > 0 && ` · ${person.openAi} ${t("admin.payoutCameraTail")}`}
                       {person.bundlesReady === 0 && person.open > 0
                         ? ` · ${t("admin.payoutShortOfBundle").replace("{n}", String(person.nextBundleIn))}`
                         : ""}
@@ -245,7 +265,14 @@ function AdminPayouts() {
                         ) : (
                           <Clock className="h-4 w-4 shrink-0 text-warning" />
                         )}
-                        <span className="flex-1 min-w-0 truncate text-foreground">{credit.rowName}</span>
+                        <span className="flex flex-1 min-w-0 items-center gap-1.5 text-foreground">
+                          <span className="min-w-0 truncate">{credit.rowName}</span>
+                          {credit.viaAi && (
+                            <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              {t("admin.payoutCameraTag")}
+                            </span>
+                          )}
+                        </span>
                         <span className="text-xs text-muted-foreground whitespace-nowrap">
                           {showApprover && `${credit.decidedByEmail || "—"} · `}{dayOf(credit.decidedAt)}
                         </span>
@@ -288,15 +315,20 @@ function AdminPayouts() {
               <div className="rounded-lg bg-muted/50 p-3 text-sm">
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">{t("admin.payoutUnpaidRows")}</span>
-                  <span className="font-medium">{paying.open}</span>
+                  <span className="font-medium">
+                    {paying.open}
+                    {paying.openAi > 0 && ` · ${paying.openAi} ${t("admin.payoutCameraTail")}`}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">{t("admin.payoutBundlesReady")}</span>
-                  <span className="font-medium">{paying.bundlesReady} × {formatTZS(rate.bundleAmount)}</span>
+                  <span className="font-medium">{paying.bundlesReady}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">{t("admin.payoutValueEach")}</span>
-                  <span className="font-medium">{formatTZS(rate.rowValue)}</span>
+                  <span className="font-medium">
+                    {formatTZS(rate.rowValue)} · {formatTZS(rate.aiRowValue)} {t("admin.payoutCameraTag")}
+                  </span>
                 </div>
               </div>
 
@@ -354,9 +386,16 @@ function AdminPayouts() {
                 />
               </div>
 
-              <div className="rounded-lg bg-muted/50 p-3 flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">{t("admin.payoutAmount")}</span>
-                <span className="text-lg font-black text-foreground">{formatTZS(payable * rate.rowValue)}</span>
+              <div className="rounded-lg bg-muted/50 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-muted-foreground">{t("admin.payoutAmount")}</span>
+                  <span className="text-lg font-black text-foreground">{formatTZS(payableAmount)}</span>
+                </div>
+                {payable > 0 && payable < paying.open && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t("admin.payoutAmountNote").replace("{rows}", String(payable))}
+                  </p>
+                )}
               </div>
 
               {payable < rate.bundleRows && (
@@ -384,7 +423,7 @@ function AdminPayouts() {
 
               <Button onClick={handlePay} className="w-full" disabled={!canConfirm}>
                 {busy ? <Loader size={16} /> : <Wallet className="h-4 w-4 mr-2" />}
-                {t("admin.payoutConfirm")} · {formatTZS(payable * rate.rowValue)}
+                {t("admin.payoutConfirm")} · {formatTZS(payableAmount)}
               </Button>
             </div>
           )}

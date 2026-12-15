@@ -543,6 +543,11 @@ export default function AdminCatalog() {
     setSaving(true);
     setErrors({});
     const payload: CatalogRowDraft = { ...draft, name: draft.name.trim(), brand: draft.brand.trim() };
+    // A row the camera filled is priced as a camera row. The word is only a hint — the
+    // server checks it against the drafts it handed this person — but the form can be
+    // filled from a photo the typist then retyped past, which identity matching alone
+    // would read as hand typing.
+    if (!editing && photoDraft) payload.viaAi = true;
     try {
       if (!editing && attachPhoto && photoDraft && !payload.imageUrl) {
         // The photographed pack is the best image a new row will get, but a link the

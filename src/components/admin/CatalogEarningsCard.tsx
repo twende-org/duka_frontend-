@@ -66,12 +66,20 @@ export default function CatalogEarningsCard({ version = 0 }: { version?: number 
           <Wallet className="h-4 w-4 text-primary" />
           {t("admin.earningsTitle")}
         </p>
-        <p className="text-[11px] text-muted-foreground">
-          {t("admin.earningsRate")
-            .replace("{rows}", String(rate.bundleRows))
-            .replace("{amount}", formatTZS(rate.bundleAmount))
-            .replace("{each}", formatTZS(rate.rowValue))}
-        </p>
+        <div className="text-right text-[11px] text-muted-foreground">
+          <p>
+            {t("admin.earningsRate")
+              .replace("{rows}", String(rate.bundleRows))
+              .replace("{amount}", formatTZS(rate.bundleAmount))
+              .replace("{each}", formatTZS(rate.rowValue))}
+          </p>
+          <p>
+            {t("admin.earningsRateAi")
+              .replace("{rows}", String(rate.bundleRows))
+              .replace("{aiAmount}", formatTZS(rate.aiBundleAmount))
+              .replace("{aiEach}", formatTZS(rate.aiRowValue))}
+          </p>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -86,6 +94,9 @@ export default function CatalogEarningsCard({ version = 0 }: { version?: number 
             {t("admin.earningsFiled")} <span className="font-semibold text-foreground">{me.filed}</span>
             {" · "}
             {t("admin.earningsApproved")} <span className="font-semibold text-foreground">{me.accepted}</span>
+            {me.filedAi > 0 && (
+              <> {" · "} <span className="font-semibold text-foreground">{me.filedAi}</span> {t("admin.earningsFiledAi")} </>
+            )}
           </p>
           <p>
             {me.waitingReview} {t("admin.payoutAwaitingTail")}
@@ -125,7 +136,14 @@ export default function CatalogEarningsCard({ version = 0 }: { version?: number 
             <ul className="space-y-1 border-t pt-2">
               {credits.slice(0, STATEMENT_LINES).map((credit) => (
                 <li key={credit.id} className="flex items-baseline justify-between gap-3 text-[11px]">
-                  <span className="min-w-0 truncate text-foreground">{credit.rowName}</span>
+                  <span className="flex min-w-0 items-center gap-1.5 text-foreground">
+                    <span className="min-w-0 truncate">{credit.rowName}</span>
+                    {credit.viaAi && (
+                      <span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[10px] text-muted-foreground">
+                        {t("admin.payoutCameraTag")}
+                      </span>
+                    )}
+                  </span>
                   <span className="shrink-0 text-muted-foreground">
                     {credit.status === "paid" && credit.paymentReference
                       ? `${credit.paymentReference} · `

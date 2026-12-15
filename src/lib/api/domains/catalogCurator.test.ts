@@ -43,6 +43,8 @@ const {
   fetchCatalogClash,
   fetchCatalogRows,
   fetchCatalogWords,
+  fetchMyPayoutTally,
+  fetchPayoutBoard,
   fromApiCatalogRow,
   photoDraftToRowInput,
   retireCatalogRow,
@@ -347,6 +349,8 @@ describe("photo drafts", () => {
       defaultWarranty: "",
       requiresImei: false,
       attributes: { origin: "Tanzania", volume: "5L", shelf_life: "18 months" },
+      // The row is worth half of a typed one, because the platform paid for the read.
+      viaAi: true,
     });
     // A blank answer is not an answer: it stays out instead of storing "".
     expect(input.attributes).not.toHaveProperty("pack_type");
@@ -394,5 +398,67 @@ describe("photo drafts", () => {
       name: null,
       barcode: null,
     });
+  });
+});
+
+describe("payouts at two rates", () => {
+  beforeEach(() => {
+    probe.requests.length = 0;
+    probe.respond = { status: 200, body: {} };
+  });
+
+  it("reads both prices off the server rather than assuming typing is the only one", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        people: [], credits: [],
+        rate: { bundleRows: 50, bundleAmount: 10000, rowValue: 200, aiBundleAmount: 5000, aiRowValue: 100 },
+      },
+    };
+    const { rate } = await fetchPayoutBoard({});
+    expect(rate).toEqual({
+      bundleRows: 50, bundleAmount: 10000, rowValue: 200,
+      aiBundleAmount: 5000, aiRowValue: 100, currency: "TZS",
+    });
+  });
+
+  it("splits one person's unpaid rows by the rate that priced them", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        people: [{ earner: "u1", filed: 40, filedAi: 25, open: 30, openAi: 20, openManual: 10, openAmount: 4000 }],
+        credits: [],
+      },
+    };
+    const [person] = (await fetchPayoutBoard({})).people;
+    expect([person.filed, person.filedAi, person.open, person.openAi, person.openManual]).toEqual([40, 25, 30, 20, 10]);
+    // A mixed bundle is worth less than 30 × 200, which is why the money is read too.
+    expect(person.openAmount).toBe(4000);
+  });
+
+  it("says which statement rows came off a photo", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        me: { earner: "u1", open: 2 },
+        credits: [
+          { id: "c1", rowName: "Sunco 5L", amount: 100, status: "open", viaAi: true },
+          { id: "c2", rowName: "Puma 2L", amount: 200, status: "open" },
+        ],
+      },
+    };
+    const tally = await fetchMyPayoutTally();
+    expect(tally.credits.map((credit) => [credit.rowName, credit.viaAi, credit.amount])).toEqual([
+      ["Sunco 5L", true, 100],
+      ["Puma 2L", false, 200],
+    ]);
+  });
+
+  it("tells the server a row came off a photo without ever naming a price", async () => {
+    await createCatalogRow({ name: "Sunco 5L", brand: "Sunco", category: "w-oil", viaAi: true });
+    const body = JSON.parse(probe.requests[0].body!);
+    expect(body).toEqual({ name: "Sunco 5L", brand: "Sunco", category: "w-oil", viaAi: true });
+    expect(body).not.toHaveProperty("amount");
+    expect(body).not.toHaveProperty("filedViaAi");
   });
 });
