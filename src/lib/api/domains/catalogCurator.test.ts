@@ -63,10 +63,12 @@ describe("catalog curation queries", () => {
   });
 
   it("sends the filter names Django actually reads", async () => {
-    await fetchCatalogRows({ section: "food", review: "pending", mine: true, search: "sun", page: 2 });
+    await fetchCatalogRows({ section: "food", category: "w-1", review: "pending", mine: true, search: "sun", page: 2 });
     const url = new URL(probe.requests[0].url);
     expect(url.pathname).toBe("/api/v1/catalog/master-products/");
     expect(url.searchParams.get("section")).toBe("food");
+    // The desk tree's second level: a shelf word id, read by the server's own name match.
+    expect(url.searchParams.get("category")).toBe("w-1");
     expect(url.searchParams.get("review_status")).toBe("pending");
     expect(url.searchParams.get("mine")).toBe("1");
     expect(url.searchParams.get("search")).toBe("sun");
@@ -75,7 +77,8 @@ describe("catalog curation queries", () => {
   });
 
   it("leaves untouched filters out of the query instead of sending blanks", async () => {
-    await fetchCatalogRows({ section: "food" });
+    await fetchCatalogRows({ section: "food", category: "" });
+    expect(probe.requests[0].url).not.toContain("category");
     expect(probe.requests[0].url).not.toContain("review_status");
     expect(probe.requests[0].url).not.toContain("mine");
     expect(probe.requests[0].url).not.toContain("search=");
@@ -216,14 +219,16 @@ describe("shelf words and their details", () => {
       status: 200,
       body: {
         categories: [{
-          id: "w-1", name: "Cooking Oil", nameSw: "Mafuta ya Kupikia", rows: 12, ownFields: true,
-          tracksSerials: true,
+          id: "w-1", name: "Cooking Oil", nameSw: "Mafuta ya Kupikia", rows: 12, pending: 3,
+          ownFields: true, tracksSerials: true,
           fields: [{ key: "volume", sw: "Kiasi (ml/l)", en: "Volume", required: true }],
         }],
       },
     };
     const [word] = await fetchCatalogWords("food");
     expect(probe.requests[0].url).toContain("/api/v1/catalog/categories/?section=food");
+    // Two different numbers, and the tree prints both: live shelves and rows a lead still owes.
+    expect(word).toMatchObject({ rows: 12, pending: 3 });
     expect(word.label).toBe("Mafuta ya Kupikia (Cooking Oil)");
     expect(word.fields).toEqual([{ key: "volume", sw: "Kiasi (ml/l)", en: "Volume", required: true, value: "" }]);
     expect(word.ownFields).toBe(true);
@@ -237,6 +242,8 @@ describe("shelf words and their details", () => {
     };
     const [word] = await fetchCatalogWords("agriculture");
     expect(word.tracksSerials).toBe(false);
+    // A server that has not shipped the waiting count reads as nothing waiting, not as unknown.
+    expect(word.pending).toBe(0);
   });
 
   it("keeps the shape each detail was given, and ignores one it does not know", async () => {

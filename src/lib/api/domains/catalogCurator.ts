@@ -98,6 +98,8 @@ export interface CatalogWord {
   /** What a typist reads: "Mafuta ya Kupikia (Cooking Oil)". */
   label: string;
   rows: number;
+  /** Filed rows a lead has not decided on yet — the desk tree's amber figure. */
+  pending: number;
   /** The details this kind of product is expected to say about itself. */
   fields: CatalogField[];
   /** False when the list comes from the vertical's default rather than this word. */
@@ -288,6 +290,9 @@ function fromApiWord(raw: unknown): CatalogWord {
     nameSw,
     label: stringOr(row.label) || (nameSw ? `${nameSw} (${name})` : name),
     rows: typeof row.rows === "number" ? row.rows : 0,
+    // A server that has not shipped the count yet reads as "nothing waiting", which hides the
+    // chip rather than inventing one.
+    pending: typeof row.pending === "number" ? row.pending : 0,
     fields: (Array.isArray(row.fields) ? row.fields : []).map(fromApiField),
     ownFields: booleanOr(row.ownFields),
     tracksSerials: booleanOr(row.tracksSerials),
@@ -500,6 +505,8 @@ export function photoDraftToRowInput(draft: CatalogPhotoDraft, overrides: Partia
 
 export interface CatalogRowQuery {
   section?: string;
+  /** One shelf word's id: the desk tree's second level. Matches rows on the word's name. */
+  category?: string;
   /** `pending`, `approved`, `rejected`, a comma list, or empty for every state. */
   review?: string;
   mine?: boolean;
@@ -514,6 +521,7 @@ export async function fetchCatalogRows(query: CatalogRowQuery = {}): Promise<Cat
   const body = await getApiClient().get<Record<string, unknown>>(ROWS_PATH, {
     query: {
       section: query.section,
+      category: query.category || undefined,
       review_status: query.review,
       mine: query.mine ? "1" : undefined,
       search: query.search,

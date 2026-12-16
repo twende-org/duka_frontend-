@@ -19,7 +19,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, ImageUp, Loader2,
+  BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, FolderTree, ImageUp, Loader2,
   Pencil, Plus, Search, Sparkles, Trash2, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,8 @@ import {
   type FieldValues,
 } from "@/components/admin/CatalogDetailFields";
 import { CatalogShelfDialog } from "@/components/admin/CatalogShelfDialog";
+import CatalogDeskTree, { sectionNodeId, wordNodeId, wordNameOf } from "@/components/admin/CatalogDeskTree";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import CatalogEarningsCard from "@/components/admin/CatalogEarningsCard";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { useAppSelector } from "@/store/hooks";
@@ -139,7 +141,14 @@ export default function AdminCatalog() {
 
   const [sections, setSections] = useState<CatalogSectionStat[]>([]);
   const [sectionKey, setSectionKey] = useState("");
-  const [words, setWords] = useState<CatalogWord[]>([]);
+  // Word lists are cached per vertical, keyed the way the tree opens them: a curator who walks
+  // back to a section they looked at ten minutes ago should see it instantly.
+  const [wordsBySection, setWordsBySection] = useState<Record<string, CatalogWord[]>>({});
+  const [loadingSections, setLoadingSections] = useState<string[]>([]);
+  const [deskOpen, setDeskOpen] = useState(false);
+  // The tree's second level: a shelf word id, empty for "the whole vertical".
+  const [wordFilter, setWordFilter] = useState("");
+  const words = wordsBySection[sectionKey] ?? [];
   const [rows, setRows] = useState<CatalogRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -231,9 +240,30 @@ export default function AdminCatalog() {
     return () => { cancelled = true; };
   }, []);
 
+  // A vertical's words are fetched the first time its branch opens and kept after that: a
+  // typist who walks back to a shelf they filed ten minutes ago should not wait for it again.
+  const wordsCache = useRef<Record<string, CatalogWord[]>>({});
+
   const loadWords = useCallback((key: string) => {
-    if (!key) { setWords([]); return; }
-    fetchCatalogWords(key).then(setWords).catch(() => setWords([]));
+    if (!key || wordsCache.current[key]) return;
+    setLoadingSections((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    fetchCatalogWords(key)
+      .then((list) => {
+        wordsCache.current = { ...wordsCache.current, [key]: list };
+        setWordsBySection(wordsCache.current);
+      })
+      // Nothing is cached on a failure, so reopening the branch tries again instead of
+      // leaving a shelf that looks empty when the network only blinked. The reason is said
+      // out loud: a rejection nobody catches tears the desk down under the curator's hands.
+      .catch((err: unknown) => setLoadError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setLoadingSections((prev) => prev.filter((item) => item !== key)));
+  }, []);
+
+  /** Writes one vertical's list back into the cache the tree reads from. */
+  const putWords = useCallback((key: string, next: (prev: CatalogWord[]) => CatalogWord[]) => {
+    if (!key) return;
+    wordsCache.current = { ...wordsCache.current, [key]: next(wordsCache.current[key] ?? []) };
+    setWordsBySection(wordsCache.current);
   }, []);
 
   useEffect(() => { loadWords(sectionKey); }, [sectionKey, loadWords]);
@@ -246,6 +276,7 @@ export default function AdminCatalog() {
     try {
       const page1 = await fetchCatalogRows({
         section: sectionKey || undefined,
+        category: wordFilter || undefined,
         review: review || undefined,
         mine: mineOnly || undefined,
         search: search || undefined,
@@ -261,16 +292,38 @@ export default function AdminCatalog() {
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [sectionsReady, sectionKey, review, mineOnly, search, page]);
+  }, [sectionsReady, sectionKey, wordFilter, review, mineOnly, search, page]);
 
   useEffect(() => { loadRows(); }, [loadRows]);
 
-  useEffect(() => { setPage(1); }, [sectionKey, review, mineOnly, search]);
+  useEffect(() => { setPage(1); }, [sectionKey, wordFilter, review, mineOnly, search]);
 
   const section = sections.find((item) => item.key === sectionKey) || null;
   const canWrite = Boolean(section?.canWrite);
-  const showSwitch = sections.length > 1;
   const hasWork = sectionsReady && sections.length > 0;
+  const filteredWord = words.find((word) => word.id === wordFilter) || null;
+
+  /**
+   * The tree's one action. A word belongs to exactly one vertical, so walking to a shelf also
+   * walks to the vertical it is listed in — the alternative is a table filtered by a shelf the
+   * header says is somewhere else.
+   */
+  function selectNode(id: string) {
+    if (id.startsWith("section:")) {
+      // A vertical is a step, not a destination: closing the phone sheet here would send the
+      // curator back to the rows they were already looking at, then make them reopen it.
+      setSectionKey(id.slice("section:".length));
+      setWordFilter("");
+      return;
+    }
+    setDeskOpen(false);
+    const wordId = id.slice("word:".length);
+    const owner = Object.entries(wordsBySection)
+      .find(([, list]) => list.some((word) => word.id === wordId));
+    if (!owner) return;
+    if (owner[0] !== sectionKey) setSectionKey(owner[0]);
+    setWordFilter(wordId);
+  }
 
   function replaceRow(row: CatalogRow) {
     setRows((prev) => prev.map((item) => (item.id === row.id ? row : item)));
@@ -287,6 +340,10 @@ export default function AdminCatalog() {
   function reload() {
     loadRows();
     fetchCatalogSections().then(setSections).catch(() => undefined);
+    // Filing and publishing move the numbers on the tree's branches, so they are re-read with
+    // the table rather than left to drift until the typist walks back to another vertical.
+    delete wordsCache.current[sectionKey];
+    loadWords(sectionKey);
     // What the desk is owed moves with every row a lead accepts, so the tally is
     // refreshed with the table rather than left to a timer that drifts behind the work.
     setTallyVersion((prev) => prev + 1);
@@ -435,7 +492,7 @@ export default function AdminCatalog() {
     setWordBusy(true);
     try {
       const word = await updateCatalogWord(wordEditor.id, { fields });
-      setWords((prev) => prev.map((item) => (item.id === word.id ? word : item)));
+      putWords(sectionKey, (prev) => prev.map((item) => (item.id === word.id ? word : item)));
       setWordEditor(null);
       toast.success(`${t("admin.catalogWordFieldsSave")}: ${word.label}`);
     } catch (error) {
@@ -450,7 +507,7 @@ export default function AdminCatalog() {
     setWordBusy(true);
     try {
       const word = await updateCatalogWord(wordEditor.id, { fields: [] });
-      setWords((prev) => prev.map((item) => (item.id === word.id ? word : item)));
+      putWords(sectionKey, (prev) => prev.map((item) => (item.id === word.id ? word : item)));
       setWordEditor(null);
       toast.success(`${t("admin.catalogWordFieldsReset")}: ${word.label}`);
     } catch (error) {
@@ -506,7 +563,9 @@ export default function AdminCatalog() {
   function openCreate(trigger: HTMLElement | null) {
     lastTriggerRef.current = trigger;
     setEditing(null);
-    setDraft(emptyDraft());
+    // Standing on a shelf means the next row goes on that shelf: the typist who filed forty
+    // cooking oils should not have to name the forty-first one's category.
+    setDraft({ ...emptyDraft(), category: wordFilter });
     setErrors({});
     setWordForm(null);
     setWordEditor(null);
@@ -590,7 +649,7 @@ export default function AdminCatalog() {
       const word = await addCatalogWord({
         section: sectionKey, name: wordForm.name.trim(), nameSw: wordForm.nameSw.trim(),
       });
-      setWords((prev) => [...prev, word].sort((a, b) => a.name.localeCompare(b.name)));
+      putWords(sectionKey, (prev) => [...prev, word].sort((a, b) => a.name.localeCompare(b.name)));
       setDraft((prev) => ({ ...prev, category: word.id }));
       setWordForm(null);
       toast.success(`${t("admin.catalogWordAddedToast")}: ${word.label}`);
@@ -624,7 +683,7 @@ export default function AdminCatalog() {
   // the busiest shelves come to the typist rather than the alphabet.
   // The API label carries both spellings ("Mafuta ya Kupikia (Cooking Oil)"); a chip on a
   // phone has room for the one the typist reads, and the search still matches both.
-  const wordName = (word: CatalogWord) => (lang === "sw" ? word.nameSw || word.name : word.name) || word.label;
+  const wordName = (word: CatalogWord) => wordNameOf(word, lang);
   const wordNeedle = wordSearch.trim().toLowerCase();
   const wordChoices = (wordNeedle
     ? groupedWords.filter((word) => word.label.toLowerCase().includes(wordNeedle)
@@ -647,6 +706,20 @@ export default function AdminCatalog() {
   const from = rows.length ? (page - 1) * PAGE_SIZE + 1 : 0;
   const to = (page - 1) * PAGE_SIZE + rows.length;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  // One tree, two surfaces: a column on a wide panel, the same tree inside a sheet on a phone.
+  const deskTree = (
+    <CatalogDeskTree
+      sections={sections}
+      wordsBySection={wordsBySection}
+      loadingSections={loadingSections}
+      selectedId={wordFilter ? wordNodeId(wordFilter) : sectionNodeId(sectionKey)}
+      lang={lang}
+      onSelect={selectNode}
+      onLoadWords={loadWords}
+      t={t}
+    />
+  );
 
   return (
     <div className="space-y-5">
@@ -683,39 +756,8 @@ export default function AdminCatalog() {
         </div>
       )}
 
-      {showSwitch && (
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {sections.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setSectionKey(item.key)}
-              className={cn(
-                "shrink-0 whitespace-nowrap rounded-md border px-3 py-2 text-left transition-colors",
-                item.key === sectionKey
-                  ? "border-primary bg-primary/10"
-                  : "border-border/60 hover:border-primary/40"
-              )}
-            >
-              <span className="block text-xs font-bold">{item.nameSw || item.name}</span>
-              <span className="block text-[10px] text-muted-foreground">
-                {item.live} {t("admin.catalogLiveCount")}
-                {item.pending > 0 && ` · ${item.pending} ${t("admin.catalogPendingCount")}`}
-                {!item.canWrite && ` · ${t("admin.catalogReadOnly")}`}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {hasWork && !showSwitch && section && (
-        <p className="text-xs text-muted-foreground">
-          {section.nameSw || section.name}
-          {" · "}{section.live} {t("admin.catalogLiveCount")}
-          {section.pending > 0 && ` · ${section.pending} ${t("admin.catalogPendingCount")}`}
-          {!section.canWrite && ` · ${t("admin.catalogReadOnly")}`}
-        </p>
-      )}
+      {/* The verticals used to be a rail you scrolled sideways; they are now the top level of
+          one tree, with their shelf words folded under them. */}
 
       {loadError && (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
@@ -726,12 +768,50 @@ export default function AdminCatalog() {
       <CatalogEarningsCard version={tallyVersion} />
 
       {hasWork && (
+      <div className="grid gap-3 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
+        <aside className="hidden lg:block" aria-label={t("admin.catalogTreeAria")}>
+          <div className="sticky top-4 rounded-lg border border-border/60 bg-card/50 p-1.5">
+            <p className="px-1.5 pb-1 pt-0.5 text-[11px] font-black uppercase tracking-wide text-muted-foreground">
+              {t("admin.catalogTreeHeading")}
+            </p>
+            <div className="max-h-[calc(100vh-16rem)] overflow-y-auto pr-0.5">
+              {deskTree}
+            </div>
+          </div>
+        </aside>
+
+        <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
+        {/* On a phone the tree is one button away, and where you are stands in its place. */}
+        <button
+          type="button"
+          onClick={() => setDeskOpen(true)}
+          className="flex min-h-11 max-w-[60vw] items-center gap-1.5 rounded-md border border-border/60 px-2.5 text-xs font-bold lg:hidden"
+        >
+          <FolderTree className="h-4 w-4 shrink-0 text-primary" />
+          <span className="truncate">{filteredWord ? wordName(filteredWord) : (section?.nameSw || section?.name || t("admin.catalogTreeHeading"))}</span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+        </button>
+        {filteredWord && (
+          <span className="flex min-h-11 items-center gap-1 rounded-md bg-primary/10 px-2.5 text-xs font-bold text-primary lg:min-h-9">
+            <span className="max-w-24 truncate">{section?.nameSw || section?.name}</span>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{wordName(filteredWord)}</span>
+            <button
+              type="button"
+              onClick={() => setWordFilter("")}
+              aria-label={t("admin.catalogTreeClear")}
+              className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md hover:bg-primary/15 lg:min-h-9 lg:min-w-9"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </span>
+        )}
         {isLead && pendingCount > 0 && review !== "pending" && (
           <button
             type="button"
             onClick={() => setReview("pending")}
-            className="rounded-md bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning hover:bg-warning/20"
+            className="flex min-h-11 items-center rounded-md bg-warning/10 px-2.5 text-xs font-bold text-warning hover:bg-warning/20 lg:min-h-8"
           >
             {pendingCount} {t("admin.catalogQueueTail")}
           </button>
@@ -755,9 +835,7 @@ export default function AdminCatalog() {
           />
         </div>
       </div>
-      )}
 
-      {hasWork && (
       <div className="stat-card overflow-x-auto">
         {loading ? (
           <div className="flex justify-center py-12"><Loader size={14} /></div>
@@ -819,24 +897,37 @@ export default function AdminCatalog() {
           </table>
         )}
       </div>
-      )}
 
-      {hasWork && rows.length > 0 && (
+      {rows.length > 0 && (
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>{t("admin.catalogShowing")} {from}–{to} / {total}</span>
           <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon" className="h-9 w-9" disabled={page <= 1}
+            <Button variant="outline" size="icon" className="h-11 w-11 lg:h-9 lg:w-9" disabled={page <= 1}
               onClick={() => setPage((prev) => Math.max(1, prev - 1))} aria-label={t("admin.catalogPrev")}>
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <span className="px-2">{page} / {pages}</span>
-            <Button variant="outline" size="icon" className="h-9 w-9" disabled={page >= pages}
+            <Button variant="outline" size="icon" className="h-11 w-11 lg:h-9 lg:w-9" disabled={page >= pages}
               onClick={() => setPage((prev) => prev + 1)} aria-label={t("admin.catalogNext")}>
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
         </div>
       )}
+        </div>
+      </div>
+      )}
+
+      {/* The phone's copy of the same tree: choosing a shelf closes the sheet onto the rows,
+          instead of leaving a panel open over the list it just filtered. */}
+      <Sheet open={deskOpen} onOpenChange={setDeskOpen}>
+        <SheetContent side="bottom" className="flex max-h-[78vh] flex-col gap-2 rounded-t-2xl p-3">
+          <SheetHeader className="text-left">
+            <SheetTitle className="text-base">{t("admin.catalogTreeHeading")}</SheetTitle>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto pb-2">{deskTree}</div>
+        </SheetContent>
+      </Sheet>
 
       <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : closeDialog())}>
         <DialogContent className="w-[calc(100vw-0.5rem)] max-w-5xl gap-3 sm:gap-4">
