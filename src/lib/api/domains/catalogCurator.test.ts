@@ -49,6 +49,7 @@ const {
   photoDraftToRowInput,
   retireCatalogRow,
   updateCatalogWord,
+  variantsOf,
 } = await import("./catalogCurator");
 const { ApiError } = await import("../errors");
 // Type-only, so it is erased before runtime and cannot bypass the mock above.
@@ -97,6 +98,18 @@ describe("catalog curation queries", () => {
       brand: "Sunco",
       category: "word-9",
       requiresImei: false,
+    });
+  });
+
+  it("files a row's sizes on that row, not as rows of their own", async () => {
+    await createCatalogRow({
+      name: "Ndoo", brand: "Dawid", category: "word-4",
+      sizeOptions: [{ value: "20L", barcode: "" }, { value: "30L", barcode: "6001234567899" }],
+      colourOptions: [],
+    });
+    expect(JSON.parse(probe.requests[0].body!)).toMatchObject({
+      sizeOptions: [{ value: "20L", barcode: "" }, { value: "30L", barcode: "6001234567899" }],
+      colourOptions: [],
     });
   });
 
@@ -160,6 +173,34 @@ describe("catalog row shape", () => {
     // and a nested or boolean answer is not an answer at all.
     const row = fromApiCatalogRow({ attributes: { weight: 750, pack: null, tuned: true, note: "  " } });
     expect(row.attributes).toEqual({ weight: "750" });
+  });
+
+  it("reads a row's sizes and colours as the lists the picker will tap", () => {
+    const row = fromApiCatalogRow({
+      sizeOptions: [{ value: "20L", barcode: "6001234567899" }, { value: "30L" }, "50L", { value: " " }],
+      colour_options: ["nyekundu", "bluu"],
+    });
+    expect(row.sizes).toEqual([
+      { value: "20L", barcode: "6001234567899" },
+      { value: "30L", barcode: "" },
+      { value: "50L", barcode: "" },
+    ]);
+    expect(row.colours.map((option) => option.value)).toEqual(["nyekundu", "bluu"]);
+  });
+
+  it("reads a row filed before variants as an empty list, not a missing one", () => {
+    // The column is nullable on a row written before options existed, and a picker that
+    // maps over it cannot be the place a NULL turns into a blank screen.
+    for (const raw of [{}, { sizeOptions: null, colourOptions: null }]) {
+      const row = fromApiCatalogRow(raw);
+      expect(row.sizes).toEqual([]);
+      expect(row.colours).toEqual([]);
+    }
+  });
+
+  it("drops a size typed twice in a row, keeping the spelling first seen", () => {
+    expect(variantsOf([{ value: "20L", barcode: "1" }, { value: "20l", barcode: "2" }]))
+      .toEqual([{ value: "20L", barcode: "1" }]);
   });
 });
 
@@ -398,6 +439,27 @@ describe("photo drafts", () => {
       name: null,
       barcode: null,
     });
+  });
+
+  it("carries the sizes a family row offers, so the desk names the list to fix", async () => {
+    // A second size beside a row that lists its own is refused for a different reason than
+    // a repeated name: the answer the typist needs is which values are already offered.
+    probe.respond = {
+      status: 200,
+      body: {
+        name: {
+          reason: "name", rowId: "r-2", rowName: "Dawid Ndoo", reviewStatus: "approved",
+          stockedIn: ["20L", "30L"], offering: ["50L"],
+          message: '"Ndoo 50L" is the same product twice.',
+        },
+        barcode: null,
+      },
+    };
+    const clash = await fetchCatalogClash({ name: "Ndoo 50L", brand: "Dawid" });
+    expect(clash.name?.stockedIn).toEqual(["20L", "30L"]);
+    expect(clash.name?.offering).toEqual(["50L"]);
+    expect(clash.name?.message).toContain("same product twice");
+    expect(clash.name?.sameSpelling).toBeUndefined();
   });
 });
 

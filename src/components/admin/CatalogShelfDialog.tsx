@@ -307,6 +307,11 @@ export const CatalogShelfDialog: React.FC<CatalogShelfDialogProps> = ({
                           {clash && (
                             <span className="rounded-sm bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning">
                               {t("admin.catalogAlready")} {clash.rowName}
+                              {/* A photo of a second size reads as a new product to a model. The
+                                  row's own list is what says otherwise, so it travels with the chip. */}
+                              {(clash.stockedIn?.length ?? 0) > 0 && (
+                                <> · {t("admin.catalogClashSizes")} {clash.stockedIn?.join(", ")}</>
+                              )}
                               {clash.reviewStatus === "pending"
                                 ? ` · ${t("admin.catalogAlreadyPending")}` : ""}
                             </span>

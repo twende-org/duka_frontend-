@@ -116,6 +116,9 @@ export interface CatalogRow {
   defaultWarranty?: string;
   requiresImei: boolean;
   attributes: Record<string, string>;
+  /** The sizes this one product comes in; empty on every row filed before variants. */
+  sizes: CatalogVariant[];
+  colours: CatalogVariant[];
   isVerified: boolean;
   isActive: boolean;
   reviewStatus: CatalogReview;
@@ -144,6 +147,9 @@ export interface CatalogRowDraft {
   defaultWarranty?: string;
   requiresImei?: boolean;
   attributes?: Record<string, string>;
+  /** Every size this product comes in, filed here rather than as one row each. */
+  sizeOptions?: CatalogVariant[];
+  colourOptions?: CatalogVariant[];
   /**
    * "This row came off a photo." A hint only: the server prices a row from the drafts it
    * handed this person itself, so the flag can move a row to the cheaper rate and never to
@@ -164,6 +170,15 @@ export interface CatalogDraftClash {
    * the typist can adopt, the other is a row that already exists and must be opened.
    */
   sameSpelling?: boolean;
+  /**
+   * The sizes/colours the existing row already offers, and the one this draft is trying to
+   * file beside them. Both arrive together on a family clash: the row is not the mistake, the
+   * second row is, and the desk has to say which value belongs on the list instead.
+   */
+  stockedIn?: string[];
+  offering?: string[];
+  /** The guard's own sentence, for a note the UI has no wording for yet. */
+  message?: string;
 }
 
 /**
@@ -233,6 +248,8 @@ export function fromApiCatalogRow(raw: unknown): CatalogRow {
     defaultWarranty: optionalString(row.defaultWarranty),
     requiresImei: booleanOr(row.requiresImei),
     attributes: stringMapOf(row.attributes),
+    sizes: variantsOf(row.sizeOptions ?? row.size_options),
+    colours: variantsOf(row.colourOptions ?? row.colour_options),
     isVerified: booleanOr(row.isVerified, true),
     isActive: booleanOr(row.isActive),
     reviewStatus: reviewOf(row.reviewStatus),
@@ -300,7 +317,19 @@ function fromApiField(raw: unknown): CatalogField {
   return field;
 }
 
-/** Details are stored as scalars, but a number is a legitimate answer for a weight. */
+/** One size or colour a master row comes in, with the code printed on that variant.
+ *
+ * The code belongs to the entry rather than the row because a 1L and a 5L carton carry two
+ * EANs, and a till that scans one has to sell the other by accident otherwise.
+ */
+export interface CatalogVariant {
+  value: string;
+  barcode: string;
+}
+
+/**
+ * Details are stored as scalars, but a number is a legitimate answer for a weight.
+ */
 function stringMapOf(raw: unknown): Record<string, string> {
   if (!isRecord(raw)) return {};
   const out: Record<string, string> = {};
@@ -308,6 +337,27 @@ function stringMapOf(raw: unknown): Record<string, string> {
     if (value === null || value === undefined || typeof value === "boolean" || typeof value === "object") continue;
     const text = String(value).trim();
     if (text) out[key] = text;
+  }
+  return out;
+}
+
+/**
+ * An option list as the server stores it, as rows a chip editor can render.
+ *
+ * Plain strings are accepted next to `{"value", "barcode"}` entries, and a NULL column — which
+ * is what a row filed before variants has — reads as an empty list rather than something every
+ * caller has to guard against.
+ */
+export function variantsOf(raw: unknown): CatalogVariant[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CatalogVariant[] = [];
+  for (const entry of raw) {
+    const record = isRecord(entry) ? entry : null;
+    const value = String(record ? record.value ?? "" : entry ?? "").trim().slice(0, 40);
+    if (!value) continue;
+    if (!out.some((item) => item.value.toLowerCase() === value.toLowerCase())) {
+      out.push({ value, barcode: String(record ? record.barcode ?? "" : "").trim().slice(0, 100) });
+    }
   }
   return out;
 }
@@ -321,6 +371,10 @@ function fromApiClash(raw: unknown): CatalogDraftClash | null {
     rowName: stringOr(raw.rowName),
     reviewStatus: reviewOf(raw.reviewStatus),
     sameSpelling: typeof raw.sameSpelling === "boolean" ? raw.sameSpelling : undefined,
+    // Only a family clash carries these: the row that exists, and the size that belongs on it.
+    stockedIn: Array.isArray(raw.stockedIn) ? raw.stockedIn.map((value) => stringOr(value)) : undefined,
+    offering: Array.isArray(raw.offering) ? raw.offering.map((value) => stringOr(value)) : undefined,
+    message: optionalString(raw.message),
   };
 }
 

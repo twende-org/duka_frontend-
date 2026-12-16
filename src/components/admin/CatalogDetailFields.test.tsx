@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
-  CatalogDetailFields, CatalogWordFieldsEditor, type TFunction,
+  CatalogDetailFields, CatalogWordFieldsEditor, VariantChips, type TFunction,
 } from "./CatalogDetailFields";
 import type { CatalogField } from "@/lib/api/domains/catalogCurator";
 
@@ -332,5 +332,73 @@ describe("CatalogDetailFields", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /admin.catalogDetailsMeterLabel 1\/2/ }));
     expect(screen.getByRole("textbox", { name: /Kiasi/ })).toHaveFocus();
+  });
+});
+
+describe("VariantChips", () => {
+  /**
+   * The chips are the door the whole rule hangs on: a typist who cannot type three sizes
+   * onto one row goes back to filing three rows, and every shop inherits the split.
+   */
+  it("turns a pasted run out of a price list into one chip per size", () => {
+    const onChange = vi.fn();
+    render(<VariantChips kind="size" values={[]} onChange={onChange} t={t} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" }), {
+      target: { value: " 20L, 30L · 50L " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "admin.catalogVariantAddSize" }));
+    expect(onChange).toHaveBeenCalledWith([
+      { value: "20L", barcode: "" }, { value: "30L", barcode: "" }, { value: "50L", barcode: "" },
+    ]);
+  });
+
+  it("keeps a size already on the row from being typed twice", () => {
+    const onChange = vi.fn();
+    render(
+      <VariantChips kind="size" values={[{ value: "20L", barcode: "" }]} onChange={onChange} t={t} />,
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" }), {
+      target: { value: "20l" },
+    });
+    expect(screen.getByRole("button", { name: "admin.catalogVariantAddSize" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" }),
+      { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("takes a size back off the row when its chip is tapped", () => {
+    const onChange = vi.fn();
+    render(
+      <VariantChips kind="size"
+        values={[{ value: "20L", barcode: "" }, { value: "30L", barcode: "" }]}
+        onChange={onChange} t={t} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "admin.catalogVariantDrop: 30L" }));
+    expect(onChange).toHaveBeenCalledWith([{ value: "20L", barcode: "" }]);
+  });
+
+  it("hangs a code on the size that carries it, and opens on its own when one exists", () => {
+    const onChange = vi.fn();
+    render(
+      <VariantChips kind="size"
+        values={[{ value: "20L", barcode: "6001234567899" }, { value: "30L", barcode: "" }]}
+        onChange={onChange} t={t} />,
+    );
+    // A row filed with codes shows them without another tap, or the lead cannot check them.
+    expect(screen.getByRole("textbox", { name: "20L — admin.catalogVariantCodes" }))
+      .toHaveValue("6001234567899");
+    fireEvent.change(screen.getByRole("textbox", { name: "30L — admin.catalogVariantCodes" }), {
+      target: { value: "6001234567900" },
+    });
+    expect(onChange).toHaveBeenCalledWith([
+      { value: "20L", barcode: "6001234567899" }, { value: "30L", barcode: "6001234567900" },
+    ]);
+  });
+
+  it("stops at the server's twelve and says so", () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => ({ value: `${i + 1}L`, barcode: "" }));
+    render(<VariantChips kind="size" values={twelve} onChange={vi.fn()} t={t} />);
+    expect(screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" })).toBeDisabled();
+    expect(screen.getByText("admin.catalogVariantMax")).toBeInTheDocument();
   });
 });

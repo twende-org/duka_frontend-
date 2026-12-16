@@ -31,7 +31,7 @@ import { Loader } from "@/components/common/Loader";
 import { CameraCapture } from "@/components/common/CameraCapture";
 import { Pill } from "@/components/catalog/Pill";
 import {
-  CatalogDetailFields, CatalogWordFieldsEditor, fieldLabel, missingRequired,
+  CatalogDetailFields, CatalogWordFieldsEditor, VariantChips, fieldLabel, missingRequired,
   type FieldValues,
 } from "@/components/admin/CatalogDetailFields";
 import { CatalogShelfDialog } from "@/components/admin/CatalogShelfDialog";
@@ -104,11 +104,13 @@ const editActionKeys: Record<CatalogEditEntry["action"], TranslationKey> = {
 };
 
 /** Fields the audit trail compares, in the order a reviewer reads them. */
-const DIFF_FIELDS = ["name", "brand", "category_name", "is_active", "review_status"] as const;
+const DIFF_FIELDS = [
+  "name", "brand", "category_name", "size_options", "colour_options", "is_active", "review_status",
+] as const;
 
 const emptyDraft = (): CatalogRowDraft => ({
   name: "", brand: "", category: "", barcode: "", imageUrl: "", defaultWarranty: "",
-  requiresImei: false,
+  requiresImei: false, sizeOptions: [], colourOptions: [],
 });
 
 function fieldErrorsOf(error: unknown): Record<string, string> {
@@ -522,6 +524,7 @@ export default function AdminCatalog() {
       name: row.name, brand: row.brand, category: row.categoryId, barcode: row.barcode || "",
       imageUrl: row.imageUrl || "", defaultWarranty: row.defaultWarranty || "",
       requiresImei: row.requiresImei, attributes: row.attributes,
+      sizeOptions: row.sizes, colourOptions: row.colours,
     });
     setErrors({});
     setWordForm(null);
@@ -611,9 +614,6 @@ export default function AdminCatalog() {
   // The details the form asks for follow this pick, because the word — not the
   // vertical — is what decides which shelf a merchant's product lands on.
   const pickedWord = words.find((word) => word.id === draft.category);
-  // A row is known by brand + name, so on a shelf that carries a size the size has to be
-  // in the name or the second one is refused as a duplicate of the first.
-  const sizeTracked = (pickedWord?.fields ?? []).some((field) => field.key === "size");
   // Counting units one by one is a property of the shelf, not of the form: a typist filing
   // seed or medicine who is offered a serial switch learns to ignore the ones they need. A
   // row that already carries the flag keeps the switch visible, so an edit cannot hide it.
@@ -636,6 +636,12 @@ export default function AdminCatalog() {
   const detailCount = [draft.barcode, draft.defaultWarranty, draft.imageUrl]
     .filter((value) => String(value || "").trim()).length
     + Object.values(draft.attributes ?? {}).filter((value) => String(value || "").trim()).length;
+  // The size list counts toward the badge and names itself, because "3" inside a collapsed
+  // block could be three weights or the three sizes every shop will choose between.
+  const variantSummary = [
+    (draft.sizeOptions ?? []).length ? `${t("admin.catalogVariantSizesShort")} ${(draft.sizeOptions ?? []).length}` : "",
+    (draft.colourOptions ?? []).length ? `${t("admin.catalogVariantColoursShort")} ${(draft.colourOptions ?? []).length}` : "",
+  ].filter(Boolean).join(" · ");
   const pendingCount = section?.pending ?? 0;
   const from = rows.length ? (page - 1) * PAGE_SIZE + 1 : 0;
   const to = (page - 1) * PAGE_SIZE + rows.length;
@@ -893,11 +899,6 @@ export default function AdminCatalog() {
                 <Input id="catalog-name" ref={nameRef} value={draft.name} autoFocus
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   placeholder={t("admin.catalogFieldNamePlaceholder")} required />
-                {sizeTracked && (
-                  <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
-                    {t("admin.catalogNameSizeHint")}
-                  </p>
-                )}
                 <FormError text={errors.name} />
               </div>
 
@@ -1018,6 +1019,9 @@ export default function AdminCatalog() {
                     {detailCount}
                   </span>
                 )}
+                {!detailsOpen && variantSummary && (
+                  <span className="shrink-0 text-[11px] font-medium text-primary">{variantSummary}</span>
+                )}
                 <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform",
                   detailsOpen && "rotate-180")} />
               </button>
@@ -1032,6 +1036,15 @@ export default function AdminCatalog() {
                     t={t}
                     idPrefix="row-detail"
                   />
+
+                  {/* One product's sizes live on this row, not as one row each: two master rows
+                      for 20L and 30L is one bucket split inside every shop that taps it in. */}
+                  <div className="mt-1 grid grid-cols-1 gap-3 rounded-md border border-border/60 p-2 sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>div]:min-w-0">
+                    <VariantChips kind="size" values={draft.sizeOptions ?? []}
+                      onChange={(values) => setDraft({ ...draft, sizeOptions: values })} t={t} />
+                    <VariantChips kind="colour" values={draft.colourOptions ?? []}
+                      onChange={(values) => setDraft({ ...draft, colourOptions: values })} t={t} />
+                  </div>
 
                   <div className="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-3 [&>div]:min-w-0">
                     <div>
@@ -1182,6 +1195,11 @@ function ClashNote({
   if (!clash) return null;
   const pending = clash.reviewStatus === "pending";
   const drift = clash.sameSpelling === false;
+  // A family clash says something a plain duplicate does not: the row is right and the second
+  // one is not, because the value being filed is one of its sizes. Naming the list is what the
+  // typist acts on — otherwise the answer reads as "already filed" and they invent a third name.
+  const listed = (clash.stockedIn ?? []).filter(Boolean);
+  const offering = (clash.offering ?? []).filter(Boolean).join(", ");
   return (
     <div
       className={cn(
@@ -1195,6 +1213,12 @@ function ClashNote({
         {drift && typedName.trim() ? (
           <span className="text-muted-foreground"> ← {typedName.trim()}</span>
         ) : null}
+        {listed.length > 0 && (
+          <span className="mt-0.5 block text-muted-foreground">
+            {t("admin.catalogClashSizes")} {listed.join(", ")}
+            {offering ? ` — ${t("admin.catalogClashOffering")} ${offering}` : ""}
+          </span>
+        )}
       </span>
       <button
         type="button"
@@ -1224,18 +1248,34 @@ const FIELD_LABEL_KEYS: Record<(typeof DIFF_FIELDS)[number], TranslationKey> = {
   name: "admin.catalogFieldLabelName",
   brand: "admin.catalogFieldLabelBrand",
   category_name: "admin.catalogFieldLabelCategory",
+  size_options: "admin.catalogVariantSizesShort",
+  colour_options: "admin.catalogVariantColoursShort",
   is_active: "admin.catalogFieldLabelActive",
   review_status: "admin.catalogFieldLabelStatus",
 };
 
 function diffOf(entry: CatalogEditEntry, t: TFunction): string[] {
+  // An option list is stored as entries, and the audit line has to read as the chips the lead
+  // actually moved: "Saizi: 20L → 20L, 30L" — a "[object Object]" teaches nobody anything.
+  const shown = (value: unknown): string => {
+    if (value === "" || value == null) return "—";
+    if (Array.isArray(value)) {
+      const parts = value.map((item) => (item && typeof item === "object"
+        ? [String((item as { value?: unknown }).value ?? ""),
+           String((item as { barcode?: unknown }).barcode ?? "").trim()].filter(Boolean).join(" ")
+        : String(item)));
+      return parts.length ? parts.join(", ") : "—";
+    }
+    return String(value);
+  };
   const out: string[] = [];
   for (const field of DIFF_FIELDS) {
     const before = entry.before?.[field];
     const after = entry.after?.[field];
-    if (before === undefined || after === undefined || String(before) === String(after)) continue;
-    const shown = (value: unknown) => (value === "" || value == null ? "—" : String(value));
-    out.push(`${t(FIELD_LABEL_KEYS[field])}: ${shown(before)} → ${shown(after)}`);
+    if (before === undefined || after === undefined) continue;
+    const [beforeText, afterText] = [shown(before), shown(after)];
+    if (beforeText === afterText) continue;
+    out.push(`${t(FIELD_LABEL_KEYS[field])}: ${beforeText} → ${afterText}`);
   }
   return out;
 }
@@ -1280,6 +1320,18 @@ function RowWithAudit(props: {
             {row.brand || "—"}
             {row.barcode && <span className="ml-2 font-mono">{row.barcode}</span>}
           </p>
+          {/* A row that carries its sizes is a family, and a lead deciding whether to publish
+              it needs that said here: the shops below it will pick from this list. */}
+          {(row.sizes.length > 0 || row.colours.length > 0) && (
+            <p className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-muted-foreground">
+              {row.sizes.length > 0 && (
+                <span>{t("admin.catalogVariantSizesShort")}: {row.sizes.map((entry) => entry.value).join(" · ")}</span>
+              )}
+              {row.colours.length > 0 && (
+                <span>{t("admin.catalogVariantColoursShort")}: {row.colours.map((entry) => entry.value).join(" · ")}</span>
+              )}
+            </p>
+          )}
           {foreign && (
             <p className="mt-0.5 text-[10px] text-muted-foreground lg:hidden">
               {t("admin.catalogTeammateRow")}

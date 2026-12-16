@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
-  FIELD_TYPES, type CatalogField, type CatalogFieldType,
+  FIELD_TYPES, type CatalogField, type CatalogFieldType, type CatalogVariant,
 } from "@/lib/api/domains/catalogCurator";
 import type { TranslationKey } from "@/lib/i18n";
 import { matchUnitByName, UNITS } from "@/lib/units";
@@ -624,6 +624,144 @@ const OptionChips: React.FC<{
         </Button>
       </div>
       {full && <p className="text-[10px] text-warning">{t("admin.catalogWordFieldsOptionsMax")}</p>}
+    </div>
+  );
+};
+
+export type VariantKind = "size" | "colour";
+
+interface VariantChipsProps {
+  kind: VariantKind;
+  values: CatalogVariant[];
+  onChange: (next: CatalogVariant[]) => void;
+  t: TFunction;
+}
+
+/**
+ * The sizes (or colours) one product comes in, typed onto the row instead of into rows.
+ *
+ * One row per product is the whole point: `Ndoo 20L` and `Ndoo 30L` as two master rows means a
+ * lead approves one of them and every shop's picker shows a bucket split in two. So the values
+ * live here as a chip list, and the code each variant is printed with lives beside it — a 1L and
+ * a 5L carton carry different EANs, and a till scanning one must not sell the other.
+ *
+ * A pasted run ("20L, 30L, 50L" out of a price list) becomes three chips, because that is how
+ * the sheet reaches the desk. The bounds are the server's own: twelve values, forty characters.
+ * Codes stay folded away until a row has a value to hang one on, so a row with no variants is
+ * still two lines rather than a form no grocery typist ever needs.
+ */
+export const VariantChips: React.FC<VariantChipsProps> = ({ kind, values, onChange, t }) => {
+  const [draft, setDraft] = useState("");
+  const [codesOpen, setCodesOpen] = useState(() => values.some((entry) => entry.barcode));
+  const sizes = kind === "size";
+  const full = values.length >= OPTIONS_MAX;
+  const pending = draft.trim();
+  // Splitting on the same separators the server folds on means a paste lands as the chips it
+  // would have become anyway. A "/" stays inside a value: "42/43" is one half size.
+  const words = pending.split(/[,\n;|·]+/).map((word) => word.trim()).filter(Boolean);
+  const fresh = words.filter((word) => !values.some((entry) => entry.value.toLowerCase() === word.toLowerCase()));
+
+  function commit() {
+    if (!fresh.length || full) return;
+    const seen = new Set<string>();
+    const added: CatalogVariant[] = [];
+    for (const word of fresh) {
+      const key = word.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      added.push({ value: word.slice(0, OPTION_MAX), barcode: "" });
+      if (added.length >= OPTIONS_MAX - values.length) break;
+    }
+    onChange([...values, ...added]);
+    setDraft("");
+  }
+
+  return (
+    <div className="min-w-0">
+      <div className="flex items-baseline gap-2">
+        <Label className="text-xs font-medium">
+          {t(sizes ? "admin.catalogVariantSizes" : "admin.catalogVariantColours")}
+        </Label>
+        {values.length > 0 && (
+          <span className="text-[11px] text-muted-foreground">{values.length}</span>
+        )}
+      </div>
+      <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground">
+        {t(sizes ? "admin.catalogVariantSizesHint" : "admin.catalogVariantColoursHint")}
+      </p>
+
+      {values.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {values.map((entry, index) => (
+            <span key={`${entry.value.toLowerCase()}-${index}`}
+              className="flex h-7 items-center gap-1 rounded-full border border-primary/40 bg-primary/10 pl-2.5 pr-1.5 text-[11px] font-medium">
+              {entry.value}
+              {entry.barcode && (
+                <span className="font-normal text-muted-foreground">{entry.barcode}</span>
+              )}
+              <button type="button"
+                onClick={() => onChange(values.filter((_, i) => i !== index))}
+                aria-label={`${t("admin.catalogVariantDrop")}: ${entry.value}`}
+                className="shrink-0 rounded-full p-0.5 text-muted-foreground hover:text-foreground">
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-1.5 flex items-center gap-1.5">
+        <Input
+          className="h-7 min-w-0 flex-1 text-[11px]"
+          value={draft}
+          disabled={full}
+          maxLength={OPTION_MAX * 4}
+          placeholder={t(sizes ? "admin.catalogVariantSizeNew" : "admin.catalogVariantColourNew")}
+          aria-label={t(sizes ? "admin.catalogVariantAddSize" : "admin.catalogVariantAddColour")}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+            }
+          }}
+        />
+        <Button type="button" size="icon" variant="outline" className="h-7 w-7 shrink-0"
+          onClick={commit} disabled={full || !fresh.length}
+          aria-label={t(sizes ? "admin.catalogVariantAddSize" : "admin.catalogVariantAddColour")}>
+          <Plus className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      {full && <p className="mt-1 text-[10px] text-warning">{t("admin.catalogVariantMax")}</p>}
+
+      {values.length > 0 && (
+        <button type="button" onClick={() => setCodesOpen((prev) => !prev)} aria-expanded={codesOpen}
+          className="mt-1 flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground">
+          <ChevronDown className={cn("h-3 w-3 transition-transform", codesOpen && "rotate-180")} />
+          {t(sizes ? "admin.catalogVariantCodes" : "admin.catalogVariantCodesColour")}
+        </button>
+      )}
+      {codesOpen && values.length > 0 && (
+        <div className="mt-1.5 space-y-1 rounded-md border border-border/60 px-2 py-1.5">
+          <p className="text-[10px] leading-tight text-muted-foreground">
+            {t("admin.catalogVariantCodesHint")}
+          </p>
+          {values.map((entry, index) => (
+            <div key={`${entry.value.toLowerCase()}-code-${index}`} className="flex items-center gap-2">
+              <span className="w-20 shrink-0 truncate text-[11px] font-medium">{entry.value}</span>
+              <Input
+                className="h-7 min-w-0 flex-1 text-[11px]"
+                value={entry.barcode}
+                maxLength={100}
+                aria-label={`${entry.value} — ${t(sizes ? "admin.catalogVariantCodes" : "admin.catalogVariantCodesColour")}`}
+                onChange={(event) => onChange(values.map((item, i) => (
+                  i === index ? { ...item, barcode: event.target.value.trim() } : item
+                )))}
+              />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
