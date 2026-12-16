@@ -31,7 +31,13 @@ vi.mock("@/hooks/useMasterCatalog", () => ({
     fetchNextPage: () => {},
   }),
   useCatalogFacets: () => ({ data: state.facets, isLoading: state.facetsLoading }),
-  useTapToAdd: () => ({ isPending: false, mutateAsync: async () => [] }),
+  useTapToAdd: () => ({
+    isPending: false,
+    mutateAsync: async () => ({
+      products: [],
+      summary: { added: 0, restocked: 0, requested: [] },
+    }),
+  }),
 }));
 
 const emptyKilimo = {
@@ -39,6 +45,18 @@ const emptyKilimo = {
   brands: [],
   lanes: [{ key: "agriculture", name: "Agriculture", nameSw: "Kilimo" }],
   rows: 0,
+};
+
+/** A catalogue row a lead gave sizes to: it cannot be added whole, only chosen. */
+const ndoo = {
+  id: "m9",
+  name: "Ndoo",
+  brand: "Dawid",
+  categoryName: "Buckets",
+  sizes: [{ value: "20L", barcode: "" }, { value: "30L", barcode: "" }],
+  colours: [],
+  addedSizes: [],
+  addedColours: [],
 };
 
 const dialog = () => (
@@ -90,7 +108,10 @@ describe("TapToAddCatalogDialog", () => {
   });
 
   it("still shows rows and Swahili shelf words once the lane is filed", () => {
-    state.rows = [{ id: "m1", name: "Spark 20", brand: "Tecno", categoryName: "Smartphones" }];
+    state.rows = [{
+      id: "m1", name: "Spark 20", brand: "Tecno", categoryName: "Smartphones",
+      sizes: [], colours: [], addedSizes: [], addedColours: [],
+    }];
     state.facets = {
       categories: [{ name: "Smartphones", nameSw: "Simu Janja", count: 1 }],
       brands: [{ name: "Tecno", count: 1 }],
@@ -100,5 +121,49 @@ describe("TapToAddCatalogDialog", () => {
     render(dialog());
     expect(screen.getByText("Spark 20")).toBeInTheDocument();
     expect(screen.getByText("Simu Janja")).toBeInTheDocument();
+  });
+
+  it("sends a row that comes in sizes to the variant sheet instead of adding it whole", () => {
+    state.rows = [ndoo];
+    state.facets = { ...emptyKilimo, rows: 1 };
+    render(dialog());
+    fireEvent.click(screen.getByRole("button", { name: /^Ndoo/ }));
+    expect(screen.getByText("catalog.variantTitle")).toBeInTheDocument();
+  });
+
+  it("keeps two sizes of one catalogue row as two separate lines", () => {
+    state.rows = [ndoo];
+    state.facets = { ...emptyKilimo, rows: 1 };
+    render(dialog());
+    fireEvent.click(screen.getByRole("button", { name: /^Ndoo/ }));
+    for (const size of ["20L", "30L"]) {
+      fireEvent.click(screen.getByRole("button", { name: size }));
+      fireEvent.click(screen.getByRole("button", { name: "catalog.variantStage" }));
+    }
+    // The card behind the sheet now lists both: one master row, two shelves in this shop.
+    expect(screen.getByText("20L, 30L")).toBeInTheDocument();
+    expect(screen.queryByText("catalog.variantPick")).not.toBeInTheDocument();
+  });
+
+  it("offers a size the catalogue never filed straight from the sheet", () => {
+    state.rows = [ndoo];
+    state.facets = { ...emptyKilimo, rows: 1 };
+    render(dialog());
+    fireEvent.click(screen.getByRole("button", { name: /^Ndoo/ }));
+    fireEvent.click(screen.getByRole("button", { name: "catalog.variantAddSize" }));
+    fireEvent.change(screen.getByPlaceholderText("catalog.variantSizeExample"), {
+      target: { value: "60L" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "catalog.variantAdd" }));
+    expect(screen.getByText("Ndoo 60L")).toBeInTheDocument();
+    expect(screen.getByText("catalog.variantShopOnly")).toBeInTheDocument();
+  });
+
+  it("re-offers a size this shop added itself, so it can be restocked", () => {
+    state.rows = [{ ...ndoo, addedSizes: ["60L"] }];
+    state.facets = { ...emptyKilimo, rows: 1 };
+    render(dialog());
+    fireEvent.click(screen.getByRole("button", { name: /^Ndoo/ }));
+    expect(screen.getByRole("button", { name: "60L" })).toBeInTheDocument();
   });
 });

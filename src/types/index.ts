@@ -796,6 +796,17 @@ export interface CustomerPayment {
 // Catalog Redesign Types
 
 /**
+ * One size or colour a catalogue row offers, and the barcode printed on it.
+ *
+ * The code belongs to the variant rather than to the family: two sizes of one bucket arrive with
+ * two codes, and a till scanning one has to find the shelf it scanned.
+ */
+export interface CatalogVariant {
+  value: string;
+  barcode: string;
+}
+
+/**
  * One row of the platform-wide master catalog every shop shares (tap-to-add).
  * Identity only — never price or stock, because each shop keeps its own margin
  * and its own units on its own `Product`.
@@ -816,6 +827,12 @@ export interface MasterCatalogProduct {
   isActive: boolean;
   /** True when this shop already carries the row; only set when a shopId was sent. */
   alreadyAdded: boolean;
+  /** What a lead published: empty on every row filed before variants, which is most of them. */
+  sizes: CatalogVariant[];
+  colours: CatalogVariant[];
+  /** Which of those this shop stocks already, in the merchant's own spelling. */
+  addedSizes: string[];
+  addedColours: string[];
   createdAt?: string | number | { toDate: () => Date };
   updatedAt?: string | number | { toDate: () => Date };
 }

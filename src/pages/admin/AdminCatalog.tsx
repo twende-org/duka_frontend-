@@ -101,6 +101,7 @@ const editActionKeys: Record<CatalogEditEntry["action"], TranslationKey> = {
   rejected: "admin.catalogEditRejected",
   retired: "admin.catalogEditRetired",
   restored: "admin.catalogEditRestored",
+  requested: "admin.catalogEditRequested",
 };
 
 /** Fields the audit trail compares, in the order a reviewer reads them. */
@@ -1419,6 +1420,14 @@ function RowWithAudit(props: {
                       </span>
                       {changes.length > 0 && (
                         <p className="text-muted-foreground">{changes.join(" · ")}</p>
+                      )}
+                      {entry.action === "requested" && (
+                        <p className="text-muted-foreground">
+                          {String(entry.after.shop_name || "—")}
+                          {" · "}
+                          {entry.after.kind === "colour" ? t("catalog.variantColours") : t("catalog.variantSizes")}{" "}
+                          {String(entry.after.value || "")}
+                        </p>
                       )}
                     </li>
                   );

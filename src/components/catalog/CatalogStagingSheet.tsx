@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import ImeiNumbersField from "./ImeiNumbersField";
 import type { StagedSelection } from "./TapToAddCatalogDialog";
+import type { MasterCatalogProduct } from "@/types";
 import { useI18n } from "@/lib/i18n";
 
 interface Props {
@@ -18,6 +19,14 @@ interface Props {
   onRemove: (id: string) => void;
   /** Returns the batch outcome so the sheet can show the atomic-batch error. */
   onSubmit: () => Promise<{ ok: boolean; count?: number; message?: string }>;
+}
+
+/**
+ * One staged line reads as the shelf it will create: "Ndoo 30L", not the generic
+ * catalogue row twice over. Two sizes of the same row sit side by side here.
+ */
+function shelfName(master: MasterCatalogProduct, size: string, colour: string): string {
+  return [master.name, size, colour].filter(Boolean).join(" ");
 }
 
 /**
@@ -76,25 +85,25 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
               <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
                 {quantityMismatches
-                  .map((line) => `${line.master.name}: ${t("catalog.imeiHint")}`)
+                  .map((line) => `${shelfName(line.master, line.size, line.colour)}: ${t("catalog.imeiHint")}`)
                   .join(" ")}
               </span>
             </div>
           )}
 
           {lines.map((line) => (
-            <div key={line.master.id} className="rounded-2xl border border-border/60 bg-card/50 p-4 shadow-sm">
+            <div key={line.key} className="rounded-2xl border border-border/60 bg-card/50 p-4 shadow-sm">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <h4 className="truncate text-sm font-bold">{line.master.name}</h4>
+                  <h4 className="truncate text-sm font-bold">{shelfName(line.master, line.size, line.colour)}</h4>
                   <p className="truncate text-xs font-semibold text-muted-foreground">
                     {[line.master.brand, line.master.categoryName].filter(Boolean).join(" · ")}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => onRemove(line.master.id)}
-                  aria-label={`${t("catalog.remove")} ${line.master.name}`}
+                  onClick={() => onRemove(line.key)}
+                  aria-label={`${t("catalog.remove")} ${shelfName(line.master, line.size, line.colour)}`}
                   className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -110,7 +119,7 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
                     type="number"
                     min={0}
                     value={line.buyingPrice}
-                    onChange={(e) => onUpdate(line.master.id, { buyingPrice: e.target.value })}
+                    onChange={(e) => onUpdate(line.key, { buyingPrice: e.target.value })}
                     placeholder="0"
                     className="h-11 rounded-xl bg-background text-sm"
                   />
@@ -123,7 +132,7 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
                     type="number"
                     min={0}
                     value={line.sellingPrice}
-                    onChange={(e) => onUpdate(line.master.id, { sellingPrice: e.target.value })}
+                    onChange={(e) => onUpdate(line.key, { sellingPrice: e.target.value })}
                     placeholder="0"
                     className="h-11 rounded-xl bg-background text-sm"
                   />
@@ -136,7 +145,7 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
                     type="number"
                     min={0}
                     value={line.quantity}
-                    onChange={(e) => onUpdate(line.master.id, { quantity: e.target.value })}
+                    onChange={(e) => onUpdate(line.key, { quantity: e.target.value })}
                     placeholder={line.master.requiresImei && line.devices.length > 0 ? String(line.devices.length) : "0"}
                     className="h-11 rounded-xl bg-background text-sm"
                   />
@@ -151,7 +160,7 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
                 <div className="mt-3 border-t border-border/40 pt-3">
                   <ImeiNumbersField
                     value={line.devices}
-                    onChange={(devices) => onUpdate(line.master.id, { devices })}
+                    onChange={(devices) => onUpdate(line.key, { devices })}
                     required={line.quantity.trim() === "" ? undefined : Number(line.quantity) || 0}
                   />
                 </div>

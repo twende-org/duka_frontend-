@@ -16,9 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import {
-  FIELD_TYPES, type CatalogField, type CatalogFieldType, type CatalogVariant,
-} from "@/lib/api/domains/catalogCurator";
+import { FIELD_TYPES, type CatalogField, type CatalogFieldType } from "@/lib/api/domains/catalogCurator";
+import type { CatalogVariant } from "@/types";
 import type { TranslationKey } from "@/lib/i18n";
 import { matchUnitByName, UNITS } from "@/lib/units";
 import { cn } from "@/lib/utils";

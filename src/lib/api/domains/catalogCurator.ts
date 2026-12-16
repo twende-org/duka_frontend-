@@ -32,7 +32,8 @@
  * leave the server a note of what it read, which is how those rows are priced later.
  */
 import { getApiClient } from "../index";
-import { booleanOr, optionalString, stringOr, isRecord } from "./catalog";
+import { booleanOr, optionalString, stringOr, isRecord, variantsOf } from "./catalog";
+import type { CatalogVariant } from "@/types";
 
 const SECTIONS_PATH = "/api/v1/catalog/sections/";
 const CATEGORIES_PATH = "/api/v1/catalog/categories/";
@@ -46,7 +47,10 @@ const CREDITS_PATH = "/api/v1/catalog/credits/";
 export const CATALOG_TABLE_PAGE_SIZE = 50;
 
 export type CatalogReview = "pending" | "approved" | "rejected";
-export type CatalogEditAction = "created" | "edited" | "published" | "rejected" | "retired" | "restored";
+export type CatalogEditAction =
+  | "created" | "edited" | "published" | "rejected" | "retired" | "restored"
+  /** A shop stocked a size the catalogue never filed: an ask for the lead, not a typist's write. */
+  | "requested";
 
 export interface CatalogSectionStat {
   key: string;
@@ -317,16 +321,6 @@ function fromApiField(raw: unknown): CatalogField {
   return field;
 }
 
-/** One size or colour a master row comes in, with the code printed on that variant.
- *
- * The code belongs to the entry rather than the row because a 1L and a 5L carton carry two
- * EANs, and a till that scans one has to sell the other by accident otherwise.
- */
-export interface CatalogVariant {
-  value: string;
-  barcode: string;
-}
-
 /**
  * Details are stored as scalars, but a number is a legitimate answer for a weight.
  */
@@ -337,27 +331,6 @@ function stringMapOf(raw: unknown): Record<string, string> {
     if (value === null || value === undefined || typeof value === "boolean" || typeof value === "object") continue;
     const text = String(value).trim();
     if (text) out[key] = text;
-  }
-  return out;
-}
-
-/**
- * An option list as the server stores it, as rows a chip editor can render.
- *
- * Plain strings are accepted next to `{"value", "barcode"}` entries, and a NULL column — which
- * is what a row filed before variants has — reads as an empty list rather than something every
- * caller has to guard against.
- */
-export function variantsOf(raw: unknown): CatalogVariant[] {
-  if (!Array.isArray(raw)) return [];
-  const out: CatalogVariant[] = [];
-  for (const entry of raw) {
-    const record = isRecord(entry) ? entry : null;
-    const value = String(record ? record.value ?? "" : entry ?? "").trim().slice(0, 40);
-    if (!value) continue;
-    if (!out.some((item) => item.value.toLowerCase() === value.toLowerCase())) {
-      out.push({ value, barcode: String(record ? record.barcode ?? "" : "").trim().slice(0, 100) });
-    }
   }
   return out;
 }

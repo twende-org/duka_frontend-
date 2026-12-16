@@ -14,6 +14,7 @@ import { useCatalogFacets, useMasterCatalog, useTapToAdd } from "@/hooks/useMast
 import type { MasterCatalogProduct } from "@/types";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import CatalogStagingSheet from "./CatalogStagingSheet";
+import CatalogVariantSheet, { type StagedVariant } from "./CatalogVariantSheet";
 import { Pill } from "./Pill";
 import { toSerialItems } from "@/lib/serials";
 
@@ -35,14 +36,29 @@ const CATEGORY_KEYS: Record<string, TranslationKey> = {
   "Laptop Accessories": "catalog.cat.laptopAccessories",
 };
 
-export interface StagedSelection {
+export interface StagedSelection extends StagedVariant {
+  /**
+   * One catalogue row is no longer one line: a rep stocking 20L and 30L prices them separately,
+   * so the list is keyed by the row *and* the variant chosen off it.
+   */
+  key: string;
   master: MasterCatalogProduct;
   buyingPrice: string;
   sellingPrice: string;
   /** Empty string = count from the scanned devices, per the backend rule. */
   quantity: string;
-  /** One group of IMEIs per physical phone. */
+  /** One group of IMEIs per physical device. */
   devices: string[][];
+}
+
+/** The list's identity for one tap: the row, then the size and colour chosen on it. */
+export function stageKey(masterId: string, size: string, colour: string): string {
+  return `${masterId}|${size}|${colour}`;
+}
+
+/** The words under a row's name, kept in the order the shelf will print them. */
+export function variantPhrase(size: string, colour: string): string {
+  return [size, colour].filter(Boolean).join(" · ");
 }
 
 interface Props {
@@ -60,6 +76,8 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   const [brand, setBrand] = useState("");
   const [staged, setStaged] = useState<Record<string, StagedSelection>>({});
   const [stagingOpen, setStagingOpen] = useState(false);
+  /** The row whose size/colour chooser is open, or null when no sheet is up. */
+  const [choosing, setChoosing] = useState<MasterCatalogProduct | null>(null);
 
   const filter = useMemo(
     () => ({ shopId, q: debouncedSearch, category, brand }),
@@ -111,6 +129,18 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   const stagedCount = Object.keys(staged).length;
 
   /**
+   * Which sizes and colours of each row this rep has put on the list. A card shows its own line
+   * of them, because "Ndoo is selected" no longer says what is about to land on the shelf.
+   */
+  const stagedVariants = useMemo(() => {
+    const byRow: Record<string, StagedVariant[]> = {};
+    for (const line of Object.values(staged)) {
+      (byRow[line.master.id] ??= []).push({ size: line.size, colour: line.colour });
+    }
+    return byRow;
+  }, [staged]);
+
+  /**
    * An empty picker has three different honest answers, and a merchant decides
    * what to do next from whichever one they get: a vertical nobody has filed yet,
    * a shop whose setup picks match no vertical, or a filter that matched nothing.
@@ -147,16 +177,30 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   })();
 
   const toggleStaged = (row: MasterCatalogProduct) => {
+    // A row nobody gave sizes to still adds whole, exactly as it did before variants existed.
+    if (row.sizes.length || row.colours.length) {
+      setChoosing(row);
+      return;
+    }
+    stageVariant(row, "", "");
+  };
+
+  /** Adds or removes one size/colour line, which is why the sheet's button can read "Ondoa". */
+  const stageVariant = (row: MasterCatalogProduct, size: string, colour: string) => {
+    const key = stageKey(row.id, size, colour);
     setStaged((current) => {
-      if (current[row.id]) {
-        const next = { ...current };
-        delete next[row.id];
+      const next = { ...current };
+      if (next[key]) {
+        delete next[key];
         return next;
       }
       return {
-        ...current,
-        [row.id]: {
+        ...next,
+        [key]: {
+          key,
           master: row,
+          size,
+          colour,
           buyingPrice: "",
           sellingPrice: "",
           quantity: "",
@@ -171,6 +215,7 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   };
 
   const closeAll = () => {
+    setChoosing(null);
     setStagingOpen(false);
     onOpenChange(false);
     setStaged({});
@@ -255,7 +300,7 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
                   <CatalogCard
                     key={row.id}
                     row={row}
-                    selected={!!staged[row.id]}
+                    variants={stagedVariants[row.id] ?? []}
                     onToggle={() => toggleStaged(row)}
                   />
                 ))}
@@ -311,6 +356,7 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
         onSubmit={async () => {
           const items = Object.values(staged).map((line) => ({
             masterProductId: line.master.id,
+            ...(line.size || line.colour ? { variant: { size: line.size, colour: line.colour } } : {}),
             buyingPrice: line.buyingPrice.trim() === "" ? undefined : Number(line.buyingPrice),
             sellingPrice: line.sellingPrice.trim() === "" ? undefined : Number(line.sellingPrice),
             quantity: line.master.requiresImei && line.devices.length > 0
@@ -321,11 +367,20 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
               : undefined,
           }));
           try {
-            const created = await tapToAdd.mutateAsync({ items, branchId });
+            const { products, summary } = await tapToAdd.mutateAsync({ items, branchId });
             setStagingOpen(false);
             closeAll();
-            toast.success(t("catalog.added").replace("{n}", String(created.length)));
-            return { ok: true, count: created.length };
+            // "Added" alone would tell a merchant who restocked four crates that four new
+            // products appeared, and would hide the size the catalogue has been asked about.
+            toast.success(summary.restocked
+              ? `${t("catalog.addedCount").replace("{added}", String(summary.added))}`
+                + ` · ${t("catalog.restockedCount").replace("{restocked}", String(summary.restocked))}`
+              : t("catalog.added").replace("{n}", String(products.length)));
+            if (summary.requested.length) {
+              toast.info(t("catalog.variantReported")
+                .replace("{values}", summary.requested.map((ask) => ask.value).join(", ")));
+            }
+            return { ok: true, count: products.length };
           } catch (error: unknown) {
             return {
               ok: false,
@@ -334,12 +389,28 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
           }
         }}
       />
+
+      {choosing && (
+        <CatalogVariantSheet
+          row={choosing}
+          staged={stagedVariants[choosing.id] ?? []}
+          onClose={() => setChoosing(null)}
+          onStage={(size, colour) => stageVariant(choosing, size, colour)}
+        />
+      )}
     </>
   );
 }
 
-function CatalogCard({ row, selected, onToggle }: { row: MasterCatalogProduct; selected: boolean; onToggle: () => void }) {
+function CatalogCard({
+  row, variants, onToggle,
+}: { row: MasterCatalogProduct; variants: StagedVariant[]; onToggle: () => void }) {
   const { t } = useI18n();
+  const selected = variants.length > 0;
+  /** A row a lead gave sizes to cannot be added whole: the rep has to say which one. */
+  const family = row.sizes.length > 0 || row.colours.length > 0;
+  /** The rail a rep scans first: a size row lists its sizes, a colour-only row its colours. */
+  const offered = (row.sizes.length ? row.sizes : row.colours).map((option) => option.value);
   return (
     <button
       type="button"
@@ -375,7 +446,11 @@ function CatalogCard({ row, selected, onToggle }: { row: MasterCatalogProduct; s
             selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground group-hover:border-primary group-hover:text-primary"
           )}
         >
-          {selected ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+          {selected && variants.length > 1
+            ? <span className="text-xs font-black">{variants.length}</span>
+            : selected
+              ? <Check className="h-4 w-4" />
+              : <Plus className="h-4 w-4" />}
         </span>
       </div>
       <div className="flex flex-1 flex-col gap-1.5 p-3">
@@ -385,6 +460,20 @@ function CatalogCard({ row, selected, onToggle }: { row: MasterCatalogProduct; s
             {[row.brand, row.categoryName].filter(Boolean).join(" · ")}
           </p>
         </div>
+        {family && !selected && (
+          <p className="line-clamp-1 text-[11px] font-bold text-primary">
+            {(row.sizes.length ? t("catalog.variantPick") : t("catalog.variantPickColour"))
+              + " · " + offered.slice(0, 3).join(" ")}
+            {offered.length > 3 ? ` +${offered.length - 3}` : ""}
+          </p>
+        )}
+        {selected && (
+          <p className="line-clamp-2 text-[11px] font-bold text-primary">
+            {variants
+              .map((variant) => variantPhrase(variant.size, variant.colour) || t("catalog.variantWhole"))
+              .join(", ")}
+          </p>
+        )}
         {row.defaultWarranty && (
           <span className="w-fit truncate rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground">
             {row.defaultWarranty}

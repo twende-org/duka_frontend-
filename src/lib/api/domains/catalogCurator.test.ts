@@ -49,8 +49,9 @@ const {
   photoDraftToRowInput,
   retireCatalogRow,
   updateCatalogWord,
-  variantsOf,
 } = await import("./catalogCurator");
+// The option parser lives with the picker's reader, so both doors share one shape.
+const { variantsOf } = await import("./catalog");
 const { ApiError } = await import("../errors");
 // Type-only, so it is erased before runtime and cannot bypass the mock above.
 type CatalogPhotoDraft = import("./catalogCurator").CatalogPhotoDraft;

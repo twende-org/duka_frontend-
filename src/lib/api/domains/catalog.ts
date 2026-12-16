@@ -11,7 +11,9 @@
  * the same split every other domain module uses. The catalog itself belongs to
  * no shop: `shopId` only annotates each row with `alreadyAdded`.
  */
-import type { MasterCatalogProduct, Product, ProductSerial, ProductSerialStatus } from "@/types";
+import type {
+  CatalogVariant, MasterCatalogProduct, Product, ProductSerial, ProductSerialStatus,
+} from "@/types";
 import { getApiClient } from "../index";
 import { unwrapList } from "../client";
 import { fromApiProduct } from "./products";
@@ -48,6 +50,33 @@ export function optionalString(value: unknown): string | undefined {
 
 export function booleanOr(value: unknown, fallback = false): boolean {
   return typeof value === "boolean" ? value : fallback;
+}
+
+/**
+ * An option list as the server stores it, as rows a chip can render.
+ *
+ * Plain strings are accepted next to `{"value", "barcode"}` entries, and a NULL column — which is
+ * what a row filed before variants has — reads as an empty list rather than something every caller
+ * has to guard against. Lives here because both doors read it: the typing desk that publishes a
+ * list and the picker that taps one cannot afford two parsers that drift.
+ */
+export function variantsOf(raw: unknown): CatalogVariant[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CatalogVariant[] = [];
+  for (const entry of raw) {
+    const record = isRecord(entry) ? entry : null;
+    const value = String(record ? record.value ?? "" : entry ?? "").trim().slice(0, 40);
+    if (!value) continue;
+    if (!out.some((item) => item.value.toLowerCase() === value.toLowerCase())) {
+      out.push({ value, barcode: String(record ? record.barcode ?? "" : "").trim().slice(0, 100) });
+    }
+  }
+  return out;
+}
+
+/** A list of plain words, emptied rather than thrown on when the server sent something else. */
+function wordsOf(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.map((value) => stringOr(value).trim()).filter(Boolean) : [];
 }
 
 /** legacyId first: it is the id every existing document and backlink uses. */
@@ -96,6 +125,11 @@ export function fromApiMasterProduct(raw: unknown): MasterCatalogProduct {
     isVerified: booleanOr(row.isVerified, true),
     isActive: booleanOr(row.isActive, true),
     alreadyAdded: booleanOr(row.alreadyAdded),
+    // Both spellings arrive depending on which door served the row; the picker reads one shape.
+    sizes: variantsOf(row.sizeOptions ?? row.size_options),
+    colours: variantsOf(row.colourOptions ?? row.colour_options),
+    addedSizes: wordsOf(row.addedSizes),
+    addedColours: wordsOf(row.addedColours),
     createdAt: row.createdAt as MasterCatalogProduct["createdAt"],
     updatedAt: row.updatedAt as MasterCatalogProduct["updatedAt"],
   };
@@ -238,6 +272,12 @@ export async function getCatalogFacets(params: {
 
 export interface TapToAddLine {
   masterProductId: string;
+  /**
+   * The chip the rep chose. Omitted for a row that offers no sizes, and for a shop that wants the
+   * product whole; a value the row never listed is the escape hatch, which the server reports to
+   * the lead rather than refusing.
+   */
+  variant?: { size?: string; colour?: string };
   buyingPrice?: number;
   sellingPrice?: number;
   wholesalePrice?: number;
@@ -250,9 +290,20 @@ export interface TapToAddLine {
   imeiNumbers?: string[];
 }
 
+/** What the server says a tap did, so the picker can report it back in one line. */
+export interface TapToAddSummary {
+  added: number;
+  restocked: number;
+  /** Sizes this shop stocks that the catalogue has never filed: the ask that went to a lead. */
+  requested: { product: string; kind: string; value: string }[];
+}
+
 /** Keys are dropped when untouched, so a restock tap never zeroes a margin. */
 function toTapToAddItem(line: TapToAddLine): Record<string, unknown> {
   const item: Record<string, unknown> = { masterProductId: line.masterProductId };
+  const size = stringOr(line.variant?.size).trim();
+  const colour = stringOr(line.variant?.colour).trim();
+  if (size || colour) item.variant = { size, colour };
   if (line.buyingPrice !== undefined) item.buyingPrice = line.buyingPrice;
   if (line.sellingPrice !== undefined) item.sellingPrice = line.sellingPrice;
   if (line.wholesalePrice !== undefined) item.wholesalePrice = line.wholesalePrice;
@@ -272,8 +323,8 @@ export async function tapToAddProducts(input: {
   shopId: string;
   branchId?: string | null;
   items: TapToAddLine[];
-}): Promise<Product[]> {
-  const body = await getApiClient().post<{ products?: unknown }>(
+}): Promise<{ products: Product[]; summary: TapToAddSummary }> {
+  const body = await getApiClient().post<{ products?: unknown; summary?: unknown }>(
     TAP_TO_ADD_PATH,
     {
       shopId: input.shopId,
@@ -282,7 +333,23 @@ export async function tapToAddProducts(input: {
     }
   );
   const rows = Array.isArray(body?.products) ? body.products : [];
-  return rows.map(fromApiProduct);
+  const summary = isRecord(body?.summary) ? body.summary : {};
+  const asked = Array.isArray(summary.requested) ? summary.requested : [];
+  return {
+    products: rows.map(fromApiProduct),
+    summary: {
+      added: typeof summary.added === "number" ? summary.added : rows.length,
+      restocked: typeof summary.restocked === "number" ? summary.restocked : 0,
+      requested: asked.map((entry) => {
+        const ask = isRecord(entry) ? entry : {};
+        return {
+          product: stringOr(ask.product),
+          kind: stringOr(ask.kind, "size"),
+          value: stringOr(ask.value),
+        };
+      }),
+    },
+  };
 }
 
 /** Every in-stock unit of one product, walking DRF's page links. */
