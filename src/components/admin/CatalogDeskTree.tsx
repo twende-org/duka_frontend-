@@ -54,6 +54,7 @@ export function CatalogDeskTree({
         // A shelf is the end of this branch: left undefined the tree would read it as a vertical
         // whose shelves are not fetched yet and ask the API for words inside a word.
         children: [],
+        leaf: true,
       })),
     };
   });

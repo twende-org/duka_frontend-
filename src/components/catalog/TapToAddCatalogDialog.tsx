@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { Check, Image as ImageIcon, PackagePlus, Plus, Search } from "lucide-react";
+import {
+  Check, ChevronDown, ChevronRight, FolderTree, Image as ImageIcon, PackagePlus, Plus, Search, X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -10,31 +12,16 @@ import { ProfessionalImage } from "@/components/common/ProfessionalImage";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { useCatalogFacets, useMasterCatalog, useTapToAdd } from "@/hooks/useMasterCatalog";
+import {
+  useCatalogFacets, useCatalogLaneFacets, useMasterCatalog, useTapToAdd,
+} from "@/hooks/useMasterCatalog";
 import type { MasterCatalogProduct } from "@/types";
-import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import CatalogStagingSheet from "./CatalogStagingSheet";
 import CatalogVariantSheet, { type StagedVariant } from "./CatalogVariantSheet";
+import CatalogPickTree, { shelfLabel, shelfOfNode } from "./CatalogPickTree";
 import { Pill } from "./Pill";
 import { toSerialItems } from "@/lib/serials";
-
-/** Category names live in the backend data; these translate the known ones. */
-const CATEGORY_KEYS: Record<string, TranslationKey> = {
-  "Smartphones": "catalog.cat.smartphones",
-  "Feature Phones": "catalog.cat.featurePhones",
-  "Tablets": "catalog.cat.tablets",
-  "Laptops": "catalog.cat.laptops",
-  "Chargers & Cables": "catalog.cat.chargersCables",
-  "Power Banks": "catalog.cat.powerBanks",
-  "Audio": "catalog.cat.audio",
-  "Smartwatches": "catalog.cat.smartwatches",
-  "Memory Cards": "catalog.cat.memoryCards",
-  "Flash Drives": "catalog.cat.flashDrives",
-  "Screen Protectors": "catalog.cat.screenProtectors",
-  "Phone Cases": "catalog.cat.phoneCases",
-  "Networking": "catalog.cat.networking",
-  "Laptop Accessories": "catalog.cat.laptopAccessories",
-};
 
 export interface StagedSelection extends StagedVariant {
   /**
@@ -72,19 +59,24 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   const { t } = useI18n();
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300);
+  const [niche, setNiche] = useState("");
   const [category, setCategory] = useState("");
   const [brand, setBrand] = useState("");
+  /** Only a phone ever folds this open; a wide picker has the tree as its own column. */
+  const [treeOpen, setTreeOpen] = useState(false);
   const [staged, setStaged] = useState<Record<string, StagedSelection>>({});
   const [stagingOpen, setStagingOpen] = useState(false);
   /** The row whose size/colour chooser is open, or null when no sheet is up. */
   const [choosing, setChoosing] = useState<MasterCatalogProduct | null>(null);
 
   const filter = useMemo(
-    () => ({ shopId, q: debouncedSearch, category, brand }),
-    [shopId, debouncedSearch, category, brand]
+    () => ({ shopId, q: debouncedSearch, niche, category, brand }),
+    [shopId, debouncedSearch, niche, category, brand]
   );
   const { data, isLoading, isFetchingNextPage, hasNextPage, fetchNextPage } = useMasterCatalog(filter);
   const facets = useCatalogFacets(shopId);
+  const lanes = facets.data?.lanes ?? [];
+  const laneReads = useCatalogLaneFacets(shopId);
   const tapToAdd = useTapToAdd(shopId);
 
   const catalogRows = useMemo(
@@ -93,38 +85,30 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   );
 
   /**
-   * Rails come from the whole lane, not from the rows this dialog has fetched:
-   * words that only exist on page four used to be unreachable, and the rail
-   * rewrote itself on every scroll. A vertical nobody has filed answers with no
-   * rails at all — the seeded electronics list used to sit here, so a farm shop
-   * opening this picker was handed "Simu Janja" pills to filter by.
+   * The shelves come from the whole lane, not from the rows this dialog has fetched: words that only
+   * exist on page four used to be unreachable, and the rail rewrote itself on every scroll. A
+   * vertical nobody has filed answers with no shelves at all — the seeded electronics list used to
+   * sit here, so a farm shop opening this picker was handed "Simu Janja" pills to filter by.
    */
-  const categories = useMemo(() => {
-    const seen = new Set<string>(facets.data?.categories.map((facet) => facet.name) ?? []);
-    for (const row of catalogRows) if (row.categoryName) seen.add(row.categoryName);
-    return [...seen];
-  }, [facets.data, catalogRows]);
-
-  /**
-   * The Swahili pill comes from the row's own `name_sw`, so a word added in the
-   * catalog tab is readable in the picker without a client release. The
-   * hardcoded keys only cover the seeded electronics words, which is what the
-   * rails show before the facet read answers.
-   */
-  const swahiliLabels = useMemo(
-    () => new Map((facets.data?.categories ?? []).map((facet) => [facet.name, facet.nameSw])),
-    [facets.data]
-  );
-  const categoryLabel = (name: string) =>
-    swahiliLabels.get(name) || (CATEGORY_KEYS[name] ? t(CATEGORY_KEYS[name]) : name);
+  const categories = facets.data?.categories ?? [];
+  /** Two or more verticals is the only case where the level above a shelf is a real choice. */
+  const multiLane = lanes.length > 1;
+  const hasTree = categories.length > 0 || lanes.length > 1;
+  const shelfFacets = (niche && laneReads.reads[niche]?.categories) || categories;
+  const activeShelf = shelfFacets.find((facet) => facet.name === category);
+  const activeLane = lanes.find((lane) => lane.key === niche);
+  /** The folded phone tree has to say where the merchant is, not just that it exists. */
+  const placeLabel = category
+    ? (activeShelf ? shelfLabel(activeShelf, t) : category)
+    : (activeLane ? (activeLane.nameSw || activeLane.name) : t("catalog.pickHeading"));
 
   const brands = useMemo(() => {
-    const fromApi = facets.data?.brands ?? [];
+    const fromApi = (niche && laneReads.reads[niche]?.brands) || facets.data?.brands || [];
     if (fromApi.length) return fromApi.slice(0, 12).map((facet) => facet.name);
     const counts = new Map<string, number>();
     for (const row of catalogRows) if (row.brand) counts.set(row.brand, (counts.get(row.brand) || 0) + 1);
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name]) => name);
-  }, [facets.data, catalogRows]);
+  }, [facets.data, laneReads.reads, niche, catalogRows]);
 
   const stagedCount = Object.keys(staged).length;
 
@@ -147,15 +131,18 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
    * The backend names the lanes and counts the rows inside them so the wording can
    * claim exactly what is true — "Kilimo is not filed yet" only when it is empty.
    */
-  const filtersOn = Boolean(debouncedSearch.trim() || category || brand);
-  const laneNames = (facets.data?.lanes ?? [])
-    .map((lane) => lane.nameSw || lane.name)
-    .filter(Boolean)
-    .join(" · ");
+  const filtersOn = Boolean(debouncedSearch.trim() || niche || category || brand);
+  const laneNames = lanes.map((lane) => lane.nameSw || lane.name).filter(Boolean).join(" · ");
+
+  /** Back to the whole shop browse: the tree's root row and the clear chip both mean this. */
+  const clearPlace = () => {
+    setNiche("");
+    setCategory("");
+  };
 
   const clearFilters = () => {
     setSearch("");
-    setCategory("");
+    clearPlace();
     setBrand("");
   };
 
@@ -220,12 +207,49 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
     onOpenChange(false);
     setStaged({});
     setSearch("");
+    setNiche("");
     setCategory("");
     setBrand("");
+    setTreeOpen(false);
   };
 
-  /** Neither read has answered yet: the rails and the shelf are both still unknown. */
+  /** Tapping a shelf narrows the picker and ends the walk; tapping a vertical only steps through it. */
+  function selectNode(id: string) {
+    const shelf = shelfOfNode(id);
+    if (shelf) {
+      setNiche(shelf.niche);
+      setCategory(shelf.category);
+      // A shelf is the destination, so the panel gives its height back to the cards.
+      setTreeOpen(false);
+    } else if (id.startsWith("lane:")) {
+      setNiche(id.slice("lane:".length));
+      setCategory("");
+    } else {
+      clearPlace();
+      setTreeOpen(false);
+    }
+  }
+
+  /** Neither read has answered yet: the tree and the shelf are both still unknown. */
   const waiting = catalogRows.length === 0 && (isLoading || facets.isLoading);
+
+  // One tree, two surfaces: a column on a wide picker, the same tree folded under the search box on
+  // a phone — inside this dialog a second sheet would only stack another focus trap on the first.
+  const pickTree = hasTree && (
+    <CatalogPickTree
+      lanes={lanes}
+      categories={categories}
+      laneFacets={laneReads.reads}
+      loadingLanes={laneReads.loading}
+      niche={niche}
+      category={category}
+      totalRows={facets.data?.rows ?? 0}
+      hideCounts={Boolean(debouncedSearch.trim())}
+      onSelect={selectNode}
+      onLoadLane={laneReads.load}
+      t={t}
+    />
+  );
 
   return (
     <>
@@ -248,31 +272,85 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
                 className="h-11 rounded-xl bg-background pl-9 text-sm"
               />
             </div>
-            {(categories.length > 0 || brands.length > 1) && (
-              <div className="space-y-2">
-                <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  <Pill active={!category} onClick={() => setCategory("")}>{t("catalog.allCategories")}</Pill>
-                  {categories.map((name) => (
-                    <Pill key={name} active={category === name} onClick={() => setCategory(category === name ? "" : name)}>
-                      {categoryLabel(name)}
-                    </Pill>
-                  ))}
-                </div>
-                {brands.length > 1 && (
-                  <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                    <Pill active={!brand} onClick={() => setBrand("")}>{t("catalog.allBrands")}</Pill>
-                    {brands.map((name) => (
-                      <Pill key={name} active={brand === name} onClick={() => setBrand(brand === name ? "" : name)}>
-                        {name}
-                      </Pill>
-                    ))}
+            {hasTree && (
+              /* A phone gets the same tree one tap away, folded under the search box rather than in a
+                 second sheet: this picker is already a full-screen dialog. */
+              <div className="lg:hidden">
+                <button
+                  type="button"
+                  onClick={() => setTreeOpen((prev) => !prev)}
+                  aria-expanded={treeOpen}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-border/60 px-3 text-sm font-bold"
+                >
+                  <FolderTree className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="min-w-0 flex-1 truncate text-left">{placeLabel}</span>
+                  <ChevronDown
+                    className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", treeOpen && "rotate-180")}
+                  />
+                </button>
+                {treeOpen && (
+                  <div className="mt-2 max-h-[42vh] overflow-y-auto rounded-xl border border-border/60 bg-card/60 p-1.5">
+                    {pickTree}
                   </div>
                 )}
               </div>
             )}
           </DialogHeader>
 
-          <div className="min-h-0 overflow-y-auto pb-28">
+          <div className="grid min-h-0 gap-3 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-4">
+            {hasTree && (
+              <aside className="hidden min-h-0 lg:flex lg:flex-col" aria-label={t("catalog.pickAria")}>
+                <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-border/60 bg-card/50 p-1.5">
+                  <p className="px-1.5 pb-1 pt-0.5 text-[11px] font-black uppercase tracking-wide text-muted-foreground">
+                    {t("catalog.pickHeading")}
+                  </p>
+                  <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">{pickTree}</div>
+                </div>
+              </aside>
+            )}
+
+            <div className="min-h-0 overflow-y-auto pb-28">
+            {laneReads.error && (
+              <p className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+                {laneReads.error}
+              </p>
+            )}
+
+            {(niche || category) && (
+              <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+                <span className="flex min-h-11 items-center gap-1 rounded-md bg-primary/10 px-2.5 text-xs font-bold text-primary lg:min-h-9">
+                  {activeLane && (
+                    <>
+                      <span className="max-w-28 truncate">{activeLane.nameSw || activeLane.name}</span>
+                      {category && <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                    </>
+                  )}
+                  {category && <span className="truncate">{activeShelf ? shelfLabel(activeShelf, t) : category}</span>}
+                  <button
+                    type="button"
+                    onClick={clearPlace}
+                    aria-label={t("catalog.pickClear")}
+                    className="-mr-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md hover:bg-primary/15 lg:min-h-9 lg:min-w-9"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </span>
+              </div>
+            )}
+
+            {brands.length > 1 && (
+              /* Wrapped, not scrolled: a merchant chooses a brand by reading the row, not by dragging
+                 a hidden rail sideways until the one they want appears. */
+              <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                <Pill active={!brand} onClick={() => setBrand("")}>{t("catalog.allBrands")}</Pill>
+                {brands.map((name) => (
+                  <Pill key={name} active={brand === name} onClick={() => setBrand(brand === name ? "" : name)}>
+                    {name}
+                  </Pill>
+                ))}
+              </div>
+            )}
+
             {waiting ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {Array.from({ length: 10 }).map((_, i) => (
@@ -312,7 +390,7 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
                 <Button
                   variant="outline"
                   size="sm"
-                  className="rounded-xl"
+                  className="h-11 rounded-xl lg:h-9"
                   disabled={isFetchingNextPage}
                   onClick={() => fetchNextPage()}
                 >
@@ -320,6 +398,7 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
                 </Button>
               </div>
             )}
+            </div>
           </div>
 
           {stagedCount > 0 && (

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getCatalogFacets, searchMasterCatalog, tapToAddProducts,
@@ -17,6 +18,12 @@ export interface CatalogFilter {
   q: string;
   category: string;
   brand: string;
+  /**
+   * One vertical of the tree the picker walks. It is only ever set to a lane the shop's own facet
+   * read returned, and the backend filters the same `is_active` rows either way, so choosing a
+   * branch narrows the browse instead of opening up catalogue the shop was never placed in.
+   */
+  niche?: string;
 }
 
 /**
@@ -38,6 +45,7 @@ export function useMasterCatalog(
       ...catalogKeys.lists(),
       filter.shopId,
       filter.q.trim().toLowerCase(),
+      filter.niche ?? "",
       filter.category,
       filter.brand,
     ],
@@ -45,6 +53,7 @@ export function useMasterCatalog(
       searchMasterCatalog({
         shopId: filter.shopId!,
         q: filter.q,
+        niche: filter.niche || undefined,
         category: filter.category || undefined,
         brand: filter.brand || undefined,
         page: pageParam as number,
@@ -70,6 +79,40 @@ export function useCatalogFacets(shopId: string | null) {
     enabled: !!shopId,
     staleTime: 5 * 60_000,
   });
+}
+
+/**
+ * One vertical's facet read, fetched the first time its branch opens.
+ *
+ * The picker's tree needs the shelf words *inside* a vertical, and `catalog_facets` counts the
+ * slice it is handed — so the whole-shop read cannot answer that. Asking per lane keeps every
+ * figure a real SQL count and costs one request per vertical actually browsed, cached for five
+ * minutes like the rails it replaces.
+ */
+export function useCatalogLaneFacets(shopId: string | null) {
+  const queryClient = useQueryClient();
+  const [reads, setReads] = useState<Record<string, CatalogFacets>>({});
+  const [loading, setLoading] = useState<string[]>([]);
+  const [error, setError] = useState("");
+
+  function load(key: string) {
+    if (!shopId || !key || reads[key] || loading.includes(key)) return;
+    setLoading((prev) => [...prev, key]);
+    queryClient.fetchQuery<CatalogFacets>({
+      queryKey: [...catalogKeys.all, "facets", shopId, key],
+      queryFn: ({ signal }) => getCatalogFacets({ shopId, niche: key, signal }),
+      staleTime: 5 * 60_000,
+    }).then((facets) => {
+      setReads((prev) => ({ ...prev, [key]: facets }));
+      setError("");
+    })
+      // A refused read has to be said out loud: a branch that silently stays empty reads as a
+      // vertical nobody has filed, which is a different answer and the wrong one to act on.
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setLoading((prev) => prev.filter((item) => item !== key)));
+  }
+
+  return { reads, loading, error, load };
 }
 
 /**

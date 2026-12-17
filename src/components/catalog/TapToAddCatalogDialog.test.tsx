@@ -20,17 +20,30 @@ const state = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   facets: null as Record<string, unknown> | null,
   facetsLoading: false,
+  /** Every filter the dialog asked the catalog feed with, oldest first. */
+  filters: [] as Record<string, unknown>[],
+  laneReads: {} as Record<string, unknown>,
+  laneLoad: [] as string[],
 }));
 
 vi.mock("@/hooks/useMasterCatalog", () => ({
-  useMasterCatalog: () => ({
-    data: state.rows.length ? { pages: [{ products: state.rows }] } : undefined,
-    isLoading: false,
-    isFetchingNextPage: false,
-    hasNextPage: false,
-    fetchNextPage: () => {},
-  }),
+  useMasterCatalog: (filter: Record<string, unknown>) => {
+    state.filters.push(filter);
+    return {
+      data: state.rows.length ? { pages: [{ products: state.rows }] } : undefined,
+      isLoading: false,
+      isFetchingNextPage: false,
+      hasNextPage: false,
+      fetchNextPage: () => {},
+    };
+  },
   useCatalogFacets: () => ({ data: state.facets, isLoading: state.facetsLoading }),
+  useCatalogLaneFacets: () => ({
+    reads: state.laneReads,
+    loading: [],
+    error: "",
+    load: (key: string) => { state.laneLoad.push(key); },
+  }),
   useTapToAdd: () => ({
     isPending: false,
     mutateAsync: async () => ({
@@ -67,6 +80,9 @@ beforeEach(() => {
   state.rows = [];
   state.facets = null;
   state.facetsLoading = false;
+  state.filters = [];
+  state.laneReads = {};
+  state.laneLoad = [];
 });
 
 describe("TapToAddCatalogDialog", () => {
@@ -80,8 +96,10 @@ describe("TapToAddCatalogDialog", () => {
   it("never offers another trade's filter words", () => {
     state.facets = emptyKilimo;
     render(dialog());
-    // The rails used to fall back to fourteen hardcoded electronics names.
-    expect(screen.queryByText("catalog.allCategories")).not.toBeInTheDocument();
+    // The rails used to fall back to fourteen hardcoded electronics names, and a vertical with no
+    // filed rows has no shelf to walk down to either.
+    expect(screen.queryByRole("tree")).not.toBeInTheDocument();
+    expect(screen.queryByText("catalog.pickHeading")).not.toBeInTheDocument();
     expect(screen.queryByText("catalog.allBrands")).not.toBeInTheDocument();
   });
 
@@ -123,8 +141,104 @@ describe("TapToAddCatalogDialog", () => {
     expect(screen.getByText("Simu Janja")).toBeInTheDocument();
   });
 
-  it("sends a row that comes in sizes to the variant sheet instead of adding it whole", () => {
-    state.rows = [ndoo];
+  // The rails became a tree: Sehemu › Kundi for a shop placed in more than one vertical, plain
+  // Kundi for the usual one, and every figure on it a number the server counted over the whole lane.
+  const electronics = { key: "electronics", name: "Electronics", nameSw: "Elektroniki" };
+  const kilimo = { key: "agriculture", name: "Agriculture", nameSw: "Kilimo" };
+  const filedShelves = {
+    categories: [
+      { name: "Smartphones", nameSw: "Simu Janja", count: 4 },
+      { name: "Tablets", nameSw: "Tableti", count: 2 },
+    ],
+    brands: [{ name: "Tecno", count: 4 }],
+    lanes: [electronics],
+    rows: 6,
+  };
+
+  it("filters by the shelf tapped instead of by a rail the merchant scrolled past", () => {
+    state.facets = filedShelves;
+    render(dialog());
+    // One vertical is no choice at all, so the tree starts where the choice is.
+    expect(screen.queryByRole("treeitem", { name: /Elektroniki/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("treeitem", { name: /Simu Janja/ }));
+    expect(state.filters.at(-1)).toMatchObject({ category: "Smartphones", niche: "" });
+  });
+
+  it("prints the count the server made and drops it the moment a search runs", () => {
+    vi.useFakeTimers();
+    state.facets = filedShelves;
+    render(dialog());
+    expect(screen.getByRole("treeitem", { name: /Simu Janja/ })).toHaveTextContent("4");
+    fireEvent.change(screen.getByPlaceholderText("catalog.searchPlaceholder"), {
+      target: { value: "tecno" },
+    });
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    // Facet counts ignore `q` on purpose, so leaving them up would price a shelf that is no longer
+    // the list the merchant is looking at.
+    expect(screen.getByRole("treeitem", { name: /Simu Janja/ })).not.toHaveTextContent("4");
+    vi.useRealTimers();
+  });
+
+  it("asks for a vertical's shelves when its branch opens", () => {
+    state.facets = { ...filedShelves, lanes: [electronics, kilimo] };
+    render(dialog());
+    expect(screen.getByRole("treeitem", { name: /Kilimo/ })).toBeInTheDocument();
+    expect(screen.queryByRole("treeitem", { name: /Simu Janja/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("treeitem", { name: /Kilimo/ }));
+    expect(state.laneLoad).toEqual(["agriculture"]);
+    // A branch stands for a vertical, so tapping one narrows the browse without naming a word.
+    expect(state.filters.at(-1)).toMatchObject({ niche: "agriculture", category: "" });
+  });
+
+  it("filters a shelf inside the vertical it was read from", () => {
+    state.facets = { ...filedShelves, lanes: [electronics, kilimo] };
+    state.laneReads = {
+      electronics: { categories: [{ name: "Simu", nameSw: "", count: 9 }], brands: [], lanes: [], rows: 9 },
+      agriculture: { categories: [{ name: "Simu", nameSw: "", count: 2 }], brands: [], lanes: [], rows: 2 },
+    };
+    render(dialog());
+    // Open the other vertical first: without that, the niche the tap has to carry could just be the
+    // one the branch above it left behind.
+    fireEvent.click(screen.getByRole("treeitem", { name: /Elektroniki/ }));
+    fireEvent.click(screen.getByRole("treeitem", { name: /Kilimo/ }));
+    // The same word lives in both verticals: the tap has to say which one, or the picker answers
+    // with handsets when the merchant asked for the two irrigation phone mounts.
+    fireEvent.click(screen.getAllByRole("treeitem", { name: /^Simu/ }).at(-1));
+    expect(state.filters.at(-1)).toMatchObject({ niche: "agriculture", category: "Simu" });
+  });
+
+  it("keeps the open panel on a vertical and folds it once a shelf is chosen", () => {
+    state.facets = { ...filedShelves, lanes: [electronics, kilimo] };
+    state.laneReads = {
+      agriculture: { categories: [{ name: "Matungu", nameSw: "", count: 2 }], brands: [], lanes: [], rows: 2 },
+    };
+    render(dialog());
+    // jsdom has no stylesheet, so the phone panel and the wide column are both in the document here;
+    // counting the trees is how the panel's own open/closed state is read.
+    const trees = () => screen.getAllByRole("tree").length;
+    const row = (name: RegExp) => screen.getAllByRole("treeitem", { name }).at(-1)!;
+    expect(trees()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "catalog.pickHeading" }));
+    expect(trees()).toBe(2);
+    // A vertical is a step, not a destination: folding the panel here would make the merchant reopen
+    // it to reach the shelf they were already walking toward.
+    fireEvent.click(row(/Kilimo/));
+    expect(trees()).toBe(2);
+    fireEvent.click(row(/Matungu/));
+    expect(trees()).toBe(1);
+  });
+
+  it("returns to the whole shop browse from the crumb", () => {
+    state.facets = filedShelves;
+    render(dialog());
+    fireEvent.click(screen.getByRole("treeitem", { name: /Tableti/ }));
+    fireEvent.click(screen.getByLabelText("catalog.pickClear"));
+    expect(state.filters.at(-1)).toMatchObject({ niche: "", category: "" });
+  });
+
+  it("sends a row that comes in sizes to the variant sheet instead of adding it whole", () => {    state.rows = [ndoo];
     state.facets = { ...emptyKilimo, rows: 1 };
     render(dialog());
     fireEvent.click(screen.getByRole("button", { name: /^Ndoo/ }));

@@ -23,6 +23,11 @@ export interface TreeNode {
   disabled?: boolean;
   /** Undefined means "not loaded yet", which is what `onLoadChildren` is for. */
   children?: TreeNode[];
+  /**
+   * The end of the path — a shelf, a row. Without this an empty `children` list cannot be told apart
+   * from a branch nobody has filled yet, and the tree would offer a twisty into "nothing here".
+   */
+  leaf?: boolean;
 }
 
 interface HierarchyTreeProps {
@@ -33,7 +38,7 @@ interface HierarchyTreeProps {
   onLoadChildren?: (id: string) => void;
   loadingIds?: string[];
   ariaLabel: string;
-  pendingLabel: string;
+  pendingLabel?: string;
   emptyLabel?: string;
   loadingLabel?: string;
   /** Opens the branches above this id without selecting it, for a selection made elsewhere. */
@@ -71,6 +76,24 @@ function ancestorsOf(nodes: TreeNode[], id: string, trail: string[] = []): strin
   return null;
 }
 
+function findNode(nodes: TreeNode[], id: string): TreeNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const found = node.children?.length ? findNode(node.children, id) : null;
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Anything that is not declared an end of the path can be opened — including a branch that turned
+ * out to have nothing in it, because "this vertical has no shelf yet" is an answer the person
+ * needs, not a dead end.
+ */
+function canOpen(node: TreeNode): boolean {
+  return !node.leaf;
+}
+
 export function HierarchyTree({
   nodes, selectedId, onSelect, onLoadChildren, loadingIds = [], ariaLabel, pendingLabel,
   emptyLabel, loadingLabel, revealId, className,
@@ -79,7 +102,11 @@ export function HierarchyTree({
   // the branch above it starts open. Anything they close by hand stays closed.
   const [expanded, setExpanded] = useState<string[]>(() => {
     const trail = ancestorsOf(nodes, selectedId);
-    return trail ? [...trail, selectedId] : [];
+    if (!trail) return [];
+    const self = findNode(nodes, selectedId);
+    // The trail above a selection opens so the person can see where they are; the selected leaf does
+    // not, or tapping a shelf would unfold an empty group that reads as "this shelf has nothing".
+    return self && canOpen(self) ? [...trail, selectedId] : trail;
   });
   const [focusId, setFocusId] = useState("");
   const refs = useRef<Record<string, HTMLElement | null>>({});
@@ -142,7 +169,7 @@ export function HierarchyTree({
     // reach the branch above it too and collapse the row the person just left.
     event.stopPropagation();
     const index = visible.findIndex((item) => item.node.id === node.id);
-    const branch = Boolean(node.children?.length) || node.children === undefined;
+    const branch = canOpen(node);
     event.preventDefault();
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -181,7 +208,7 @@ export function HierarchyTree({
 
   function renderNode(node: TreeNode, depth: number, parentId: string) {
     const kids = node.children?.length ?? 0;
-    const branch = Boolean(kids) || node.children === undefined;
+    const branch = canOpen(node);
     const isOpen = open.has(node.id);
     const selected = node.id === selectedId;
     const loading = loadingIds.includes(node.id);
@@ -239,7 +266,7 @@ export function HierarchyTree({
           {typeof node.count === "number" && (
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{node.count}</span>
           )}
-          {Boolean(node.pending) && (
+          {Boolean(node.pending) && pendingLabel && (
             <span className="shrink-0 rounded-md bg-warning/10 px-1.5 py-0.5 text-[11px] font-bold text-warning">
               {node.pending} {pendingLabel}
             </span>

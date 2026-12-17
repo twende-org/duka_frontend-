@@ -54,6 +54,28 @@ function twisty(name: string) {
 describe("HierarchyTree", () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it("does not unfold an empty group under the shelf it opened the branch for", () => {
+    const nodes: TreeNode[] = [{
+      id: "section:food",
+      label: "Chakula",
+      children: [{ id: "word:oil", label: "Mafuta", children: [], leaf: true }],
+    }];
+    render(<HierarchyTree {...base} nodes={nodes} selectedId="word:oil" />);
+    // The trail above a selection opens; the shelf itself has nowhere to open to, and an empty
+    // group under it would read as "this shelf holds nothing" when it is really the end of the path.
+    expect(item("Chakula")).toHaveAttribute("aria-expanded", "true");
+    expect(item("Mafuta")).not.toHaveAttribute("aria-expanded");
+    expect(screen.queryByText("Nothing here")).not.toBeInTheDocument();
+  });
+
+  it("still says so when a branch opens onto nothing", () => {
+    const nodes: TreeNode[] = [{ id: "lane:kilimo", label: "Kilimo", children: [] }];
+    render(<HierarchyTree {...base} nodes={nodes} selectedId="" />);
+    fireEvent.click(twisty("Kilimo"));
+    expect(item("Kilimo")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Nothing here")).toBeInTheDocument();
+  });
+
   it("shows one counted figure per branch and names what is waiting", () => {
     render(<HierarchyTree {...base} />);
     expect(within(item("Chakula")).getByText("120")).toBeTruthy();

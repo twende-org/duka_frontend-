@@ -711,8 +711,15 @@ const translations = {
   "catalog.title": { sw: "Ongeza Kutoka Katalogi", en: "Add from Catalog" },
   "catalog.subtitle": { sw: "Chagua bidhaa kutoka katalogi kuu, kisha weka bei na stoo zako.", en: "Pick products from the shared catalog, then set your own prices and stock." },
   "catalog.searchPlaceholder": { sw: "Tafuta jina, brand au barcode...", en: "Search name, brand or barcode..." },
-  "catalog.allCategories": { sw: "Aina Zote", en: "All Categories" },
   "catalog.allBrands": { sw: "Brand Zote", en: "All Brands" },
+  // 'Sehemu' is the vertical, 'kundi' is the shelf word inside it — the same two words the typing
+  // desk uses, because a rep and a curator are walking one catalogue, not two.
+  "catalog.pickHeading": { sw: "Kundi", en: "Categories" },
+  "catalog.pickAll": { sw: "Kundi zote", en: "All categories" },
+  "catalog.pickAria": { sw: "Kundi za katalogi", en: "Catalog categories" },
+  "catalog.pickEmpty": { sw: "Hakuna kundi bado", en: "No category filed yet" },
+  "catalog.pickLoading": { sw: "Inapakia kundi…", en: "Loading categories…" },
+  "catalog.pickClear": { sw: "Ondoa kundi iliyochaguliwa", en: "Clear the chosen category" },
   "catalog.alreadyInShop": { sw: "Imeko kwenye Duka", en: "Already in Shop" },
   "catalog.imeiBadge": { sw: "IMEI", en: "IMEI" },
   "catalog.add": { sw: "Chagua", en: "Select" },
