@@ -3,7 +3,6 @@ import { Hash, Loader2, Search, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -108,8 +107,9 @@ export default function SerialsManagerDialog({ shopId, branchId, product, open, 
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label={t("serials.searchPlaceholder")}
                 placeholder={t("serials.searchPlaceholder")}
-                className="h-10 rounded-xl bg-muted/50 pl-9 text-sm"
+                className="min-h-11 rounded-xl bg-muted/50 pl-9 text-base"
               />
             </div>
 
@@ -147,15 +147,20 @@ export default function SerialsManagerDialog({ shopId, branchId, product, open, 
               scanTitle={t("serials.scanTitle")}
             />
 
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-border/60 p-3.5">
-              <div className="min-w-0">
-                <Label>{t("serials.addToStock")}</Label>
-                <p className="text-xs text-muted-foreground">
+            <label className="mt-4 flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 p-3.5">
+              <span className="min-w-0">
+                <span className="block text-sm font-bold">{t("serials.addToStock")}</span>
+                <span className="block text-xs text-muted-foreground">
                   {t("serials.addHint")}
-                </p>
-              </div>
-              <Switch checked={addToStock} onCheckedChange={setAddToStock} />
-            </div>
+                </span>
+              </span>
+              <Switch
+                id="serials-add-to-stock"
+                className="shrink-0"
+                checked={addToStock}
+                onCheckedChange={setAddToStock}
+              />
+            </label>
 
             {addSerials.error && (
               <div className="mt-4 flex items-start gap-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm font-semibold text-destructive">

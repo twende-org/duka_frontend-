@@ -18,7 +18,6 @@ import {
 } from "@/components/ui/command";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { motion, AnimatePresence } from "framer-motion";
@@ -63,12 +62,17 @@ import { TikTokIcon } from "@/components/shops/TikTokConnect";
 import TikTokPublishDialog from "@/components/shops/TikTokPublishDialog";
 import AIAdGeneratorDialog from "@/components/shops/AIAdGeneratorDialog";
 import TapToAddCatalogDialog from "@/components/catalog/TapToAddCatalogDialog";
+import { Field, FieldGrid, FormSection, fieldA11y } from "@/components/forms/Field";
+import { MoneyField, NumberField, amountValue } from "@/components/forms/MoneyField";
+import { BarcodeField } from "@/components/forms/BarcodeField";
+import { fieldErrorsOf, generalErrorOf } from "@/lib/api/fieldErrors";
 import SerialsManagerDialog from "@/components/catalog/SerialsManagerDialog";
+import { BarcodeScanner } from "@/components/common/BarcodeScanner";
 import { ScanToIntakeDialog, type PhotoSubmitResult, type PhotoSubmitRow } from "@/components/products/ScanToIntakeDialog";
 import Fuse from "fuse.js";
 
 import { categoryTree, getCategoryName, normalizeCategories, mapBusinessToProductCategories, matchCategoryByName } from "@/lib/categories";
-import { UNITS, matchUnitByName } from "@/lib/units";
+import { UNITS, matchUnitByName, unitLabel } from "@/lib/units";
 
 const defaultForm = {
   name: "", categories: [] as string[], buyingPrice: 0 as number | string, sellingPrice: 0 as number | string,
@@ -83,6 +87,39 @@ const defaultForm = {
   publishToDeliveryApp: false,
   initialStock: 0 as number | string,
 };
+
+/**
+ * What the form refuses to send, said in the rep's own language next to the box it belongs to.
+ *
+ * This used to be one disabled submit button and a browser bubble: a rep who left the price out got
+ * no reason, and "Hifadhi & Ongeza Nyingine" simply would not answer.
+ */
+function productFormProblems(
+  form: typeof defaultForm,
+  messages: { name: string; category: string; buying: string; selling: string },
+): Record<string, string> {
+  const problems: Record<string, string> = {};
+  if (!String(form.name).trim()) problems.name = messages.name;
+  if (form.categories.length === 0) problems.categories = messages.category;
+  if (amountValue(String(form.buyingPrice)) <= 0) problems.buyingPrice = messages.buying;
+  if (amountValue(String(form.sellingPrice)) <= 0) problems.sellingPrice = messages.selling;
+  return problems;
+}
+
+/** DRF names its columns in snake_case; the form's fields are the ones the rep can see. */
+const SERVER_FIELD_OF_COLUMN: Record<string, string> = {
+  buying_price: "buyingPrice",
+  selling_price: "sellingPrice",
+  store_location: "storeLocation",
+  tax_rate: "taxRate",
+  image_urls: "imageUrls",
+  initial_stock: "initialStock",
+};
+
+/** A price nobody has typed yet is an empty box, not a box that says 0. */
+function priceText(value: number | string): string {
+  return value === 0 || value === "0" ? "" : String(value);
+}
 
 const units = UNITS;
 
@@ -115,8 +152,8 @@ export default function Products() {
   const [detailProduct, setDetailProduct] = useState<Product | null>(null);
   const [serialsProduct, setSerialsProduct] = useState<Product | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [form, setForm] = useState(defaultForm);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [submitting, setSubmitting] = useState(false);
   const [compressing, setCompressing] = useState(false);
@@ -128,6 +165,8 @@ export default function Products() {
   const [fbConnected, setFbConnected] = useState<boolean | null>(null);
   const [ttConnected, setTtConnected] = useState<boolean | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
+  const [barcodeScanOpen, setBarcodeScanOpen] = useState(false);
+  const [barcodeScanNonce, setBarcodeScanNonce] = useState(0);
   const [detailsQueue, setDetailsQueue] = useState<ProductDetails[]>([]);
   const [scanFilled, setScanFilled] = useState(false);
 
@@ -293,7 +332,7 @@ export default function Products() {
 
   const resetForm = () => {
     setForm(defaultForm);
-    setShowAdvanced(false);
+    setFieldErrors({});
     setScanFilled(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
@@ -434,9 +473,34 @@ export default function Products() {
     setForm(f => ({ ...f, imageUrls: f.imageUrls.filter((_, i) => i !== index) }));
   };
 
+  const sayProblem = (field: string, message?: string) =>
+    setFieldErrors((prev) => {
+      if (!message) return prev[field] ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== field)) : prev;
+      return prev[field] === message ? prev : { ...prev, [field]: message };
+    });
+
+  /** A rep who is told "the name is missing" halfway down the form still has to find the box. */
+  const focusProblem = (field: string) => {
+    const el = document.getElementById(`product-${field}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.focus();
+    else el.focus();
+  };
+
+  const currentProblems = () => productFormProblems(form, {
+    name: t("products.errName"),
+    category: t("products.errCategory"),
+    buying: t("products.errBuyingPrice"),
+    selling: t("products.errSellingPrice"),
+  });
+
   const handleSubmit = async (e: React.FormEvent, keepOpen = false) => {
     e.preventDefault();
     if (!currentShopId) { toast.error(t("products.selectShop")); return; }
+    const problems = currentProblems();
+    setFieldErrors(problems);
+    if (Object.keys(problems).length > 0) { focusProblem(Object.keys(problems)[0]); return; }
     setSubmitting(true);
     setProgress(20);
     try {
@@ -540,7 +604,14 @@ export default function Products() {
       }
     } catch (err: unknown) {
       const error = err as Error;
-      toast.error(error.message || t("products.failed"));
+      const fromServer = Object.fromEntries(
+        Object.entries(fieldErrorsOf(err)).map(([column, message]) => [SERVER_FIELD_OF_COLUMN[column] ?? column, message]),
+      );
+      if (Object.keys(fromServer).length > 0) {
+        setFieldErrors(fromServer);
+        focusProblem(Object.keys(fromServer)[0]);
+      }
+      toast.error(generalErrorOf(err) || error.message || t("products.failed"));
     } finally {
       setSubmitting(false);
       setProgress(0);
@@ -591,7 +662,6 @@ export default function Products() {
       publishToDeliveryApp: prod.publishToDeliveryApp !== false,
       initialStock: 0,
     });
-    setShowAdvanced(true);
     setDialogOpen(true);
   };
 
@@ -616,7 +686,6 @@ export default function Products() {
       publishToDeliveryApp: p.publishToDeliveryApp !== undefined ? p.publishToDeliveryApp : true,
       initialStock: 0,
     });
-    setShowAdvanced(false);
     setDialogOpen(true);
   };
 
@@ -663,7 +732,7 @@ export default function Products() {
                 <DialogHeader className="flex flex-row items-center justify-between pr-8 border-b pb-4">
                   <div>
                     <DialogTitle className="text-xl sm:text-2xl">{editingProduct ? t("products.editTitle") : t("products.addTitle")}</DialogTitle>
-                    <p className="text-sm text-muted-foreground mt-1">Jaza taarifa za bidhaa kwa usahihi</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{t("products.formHint")}</p>
                   </div>
                   {!editingProduct && (
                     <div className="ml-auto flex items-center gap-2">
@@ -712,26 +781,46 @@ export default function Products() {
                     <div className="space-y-6 lg:col-span-2 xl:col-span-1">
                       
                       {/* GENERAL INFO */}
-                      <div className="p-5 rounded-2xl border bg-card/50 shadow-sm space-y-4">
-                        <h3 className="font-bold text-lg mb-4 flex items-center gap-2"><LayoutGrid className="h-5 w-5 text-primary" /> Taarifa Kuu</h3>
-                        
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">{t("products.name")} *</label>
-                            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required className="rounded-xl h-11 bg-background" />
-                          </div>
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">{t("products.brand")}</label>
-                            <Input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} className="rounded-xl h-11 bg-background" />
-                          </div>
-                        </div>
+                      <FormSection
+                        id="product-main"
+                        title={t("products.sectionGeneral")}
+                        icon={<LayoutGrid className="h-5 w-5" />}
+                        errorCount={["name", "brand", "categories", "supplier"].filter((f) => fieldErrors[f]).length}
+                      >
+                        <FieldGrid cols={2}>
+                          <Field
+                            id="product-name"
+                            label={t("products.name")}
+                            required
+                            error={fieldErrors.name}
+                          >
+                            <Input
+                              value={form.name}
+                              onChange={(e) => setForm({ ...form, name: e.target.value })}
+                              onBlur={() => sayProblem("name", form.name.trim() ? "" : t("products.errName"))}
+                              autoComplete="off"
+                              className="min-h-11 rounded-xl bg-background text-base"
+                            />
+                          </Field>
+                          <Field id="product-brand" label={t("products.brand")}>
+                            <Input
+                              value={form.brand}
+                              onChange={(e) => setForm({ ...form, brand: e.target.value })}
+                              autoComplete="off"
+                              className="min-h-11 rounded-xl bg-background text-base"
+                            />
+                          </Field>
+                        </FieldGrid>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">{t("products.category")} *</label>
+                        <FieldGrid cols={2}>
+                          <Field id="product-category" label={t("products.category")} required error={fieldErrors.categories} wire={false}>
                             <Popover>
                               <PopoverTrigger asChild>
-                                <Button variant="outline" className="w-full justify-start font-normal h-11 rounded-xl py-2 bg-background">
+                                <Button
+                                  variant="outline"
+                                  {...fieldA11y("product-category", { error: fieldErrors.categories })}
+                                  className="min-h-11 w-full justify-start rounded-xl bg-background py-2 text-left text-base font-normal"
+                                >
                                   {form.categories.length > 0 ? (
                                     <div className="flex flex-wrap gap-1">
                                       {form.categories.map(c => (
@@ -743,22 +832,23 @@ export default function Products() {
                                   )}
                                 </Button>
                               </PopoverTrigger>
-                              <PopoverContent className="w-[300px] p-0" align="start">
+                              <PopoverContent className="w-[min(20rem,92vw)] p-0" align="start">
                                 <Command>
-                                  <CommandInput placeholder="Search categories..." />
+                                  <CommandInput placeholder={t("products.searchCategories")} />
                                   <CommandList>
-                                    <CommandEmpty>No categories found.</CommandEmpty>
+                                    <CommandEmpty>{t("products.noCategories")}</CommandEmpty>
                                     {shopCategoryTree.map((group) => (
                                       <CommandGroup key={group.id} heading={group.name}>
                                         {group.children?.map(cat => (
                                           <CommandItem
                                             key={cat.id}
                                             onSelect={() => {
+                                              const isSelected = form.categories.includes(cat.id);
                                               setForm(f => {
-                                                const isSelected = f.categories.includes(cat.id);
                                                 const newCats = isSelected ? f.categories.filter(id => id !== cat.id) : [...f.categories, cat.id];
                                                 return { ...f, categories: newCats };
                                               });
+                                              if (!isSelected) sayProblem("categories");
                                             }}
                                           >
                                             <div className={cn("mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-primary", form.categories.includes(cat.id) ? "bg-primary text-primary-foreground" : "opacity-50 [&_svg]:invisible")}>
@@ -773,12 +863,11 @@ export default function Products() {
                                 </Command>
                               </PopoverContent>
                             </Popover>
-                          </div>
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">{t("products.supplier") || "Supplier"}</label>
+                          </Field>
+                          <Field id="product-supplier" label={t("products.supplier")} wire={false}>
                             <Select value={form.supplier} onValueChange={(v) => setForm({ ...form, supplier: v })}>
-                              <SelectTrigger className="h-11 rounded-xl bg-background">
-                                <SelectValue placeholder="Chagua Msambazaji" />
+                              <SelectTrigger {...fieldA11y("product-supplier")} className="min-h-11 rounded-xl bg-background text-base">
+                                <SelectValue placeholder={t("products.chooseSupplier")} />
                               </SelectTrigger>
                               <SelectContent>
                                 {suppliers.map(s => (
@@ -786,35 +875,47 @@ export default function Products() {
                                 ))}
                               </SelectContent>
                             </Select>
-                          </div>
-                        </div>
+                          </Field>
+                        </FieldGrid>
 
-                        <div>
-                          <label className="text-sm font-bold mb-1 block text-foreground">{t("products.description")}</label>
-                          <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} className="rounded-xl bg-background" />
-                        </div>
-                      </div>
+                        <Field id="product-description" label={t("products.description")}>
+                          <Textarea
+                            value={form.description}
+                            onChange={(e) => setForm({ ...form, description: e.target.value })}
+                            rows={3}
+                            className="rounded-xl bg-background text-base"
+                          />
+                        </Field>
+                      </FormSection>
 
                       {/* IMAGES */}
-                      <div className="p-5 rounded-2xl border bg-card/50 shadow-sm space-y-4">
-                        <h3 className="font-bold text-lg flex items-center gap-2"><Images className="h-5 w-5 text-primary" /> Picha za Bidhaa</h3>
-                        <p className="text-xs text-muted-foreground mb-4">Ongeza picha nzuri zinazovutia wateja wako.</p>
-                        
+                      <FormSection id="product-images" title={t("products.photos")} icon={<Images className="h-5 w-5" />}>
+                        <p className="-mt-1 text-xs text-muted-foreground">{t("products.photosHint")}</p>
+
                         <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleFileChange} className="hidden" />
-                        <div className="grid grid-cols-4 sm:grid-cols-6 xl:grid-cols-4 gap-3">
+                        <div className="grid grid-cols-4 gap-3 sm:grid-cols-6 xl:grid-cols-4">
                            {form.imageUrls.map((url, i) => (
-                             <div key={i} className="relative group aspect-square">
-                                <ProfessionalImage src={url} className="rounded-xl border shadow-sm h-full w-full object-cover" />
-                                <button type="button" onClick={() => removeImage(i)} className="absolute -top-2 -right-2 z-20 h-6 w-6 rounded-full bg-destructive text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center shadow-lg border-2 border-background"><X className="h-3 w-3" /></button>
+                             <div key={i} className="group relative aspect-square">
+                                <ProfessionalImage src={url} className="h-full w-full rounded-xl border object-cover shadow-sm" />
+                                {/* A hover-only control does not exist on a phone, and a rep who uploaded
+                                    the wrong photo needs it most there. */}
+                                <button
+                                  type="button"
+                                  onClick={() => removeImage(i)}
+                                  aria-label={t("products.removePhoto")}
+                                  className="absolute -right-1 -top-1 z-20 flex h-10 w-10 items-center justify-center rounded-full border-2 border-background bg-destructive text-white shadow-lg transition-colors hover:bg-destructive/90"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
                              </div>
                            ))}
                             <Button type="button" variant="outline" onClick={() => fileInputRef.current?.click()} disabled={compressing} className="aspect-square h-auto border-dashed border-2 flex flex-col items-center justify-center gap-1 p-0 hover:bg-primary/5 hover:border-primary/50 transition-colors rounded-xl bg-background">
                                {compressing ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5 text-muted-foreground" />}
-                               <span className="text-[10px] text-muted-foreground font-medium">{compressing ? "Inapakia..." : "Picha Zilizopo"}</span>
+                               <span className="text-[10px] text-muted-foreground font-medium">{compressing ? t("products.uploading") : t("products.existingPhotos")}</span>
                             </Button>
                             <Button type="button" variant="outline" onClick={() => setIsCameraOpen(true)} disabled={compressing} className="aspect-square h-auto border-dashed border-2 flex flex-col items-center justify-center gap-1 p-0 hover:bg-primary/5 hover:border-primary/50 transition-colors rounded-xl bg-background">
                                <Camera className="h-5 w-5 text-muted-foreground" />
-                               <span className="text-[10px] text-muted-foreground font-medium">Piga Picha</span>
+                               <span className="text-[10px] text-muted-foreground font-medium">{t("products.takePhoto")}</span>
                             </Button>
                          </div>
                          <CameraCapture
@@ -833,140 +934,156 @@ export default function Products() {
                                 setCompressing(false);
                               }
                             }}
-                            title="Piga Picha ya Bidhaa"
+                            title={t("products.takePhotoTitle")}
                          />
-                      </div>
+                      </FormSection>
                     </div>
 
                     {/* PRICING COLUMN */}
                     <div className="space-y-6">
                       
                       {/* PRICING & INVENTORY */}
-                      <div className="p-5 rounded-2xl border bg-card/50 shadow-sm space-y-4">
-                        <h3 className="font-bold text-lg mb-4 flex items-center gap-2"><Coins className="h-5 w-5 text-primary" /> Bei & Stoo</h3>
-                        
-                        <div className="grid grid-cols-2 gap-4">
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">{t("products.buyingPrice")} *</label>
-                            <Input type="number" value={Number(form.buyingPrice) === 0 ? "" : form.buyingPrice} onChange={(e) => setForm({ ...form, buyingPrice: e.target.value })} required min="0" placeholder="0" className="h-11 rounded-xl bg-background" />
-                          </div>
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">{t("products.sellingPrice")} *</label>
-                            <Input type="number" value={Number(form.sellingPrice) === 0 ? "" : form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} required min="0" placeholder="0" className="h-11 rounded-xl bg-background" />
-                          </div>
-                        </div>
+                      <FormSection
+                        id="product-prices"
+                        title={t("products.pricing")}
+                        icon={<Coins className="h-5 w-5" />}
+                        errorCount={["buyingPrice", "sellingPrice"].filter((f) => fieldErrors[f]).length}
+                      >
+                        <FieldGrid cols={2}>
+                          <MoneyField
+                            id="product-buyingPrice"
+                            label={t("products.buyingPrice")}
+                            required
+                            value={priceText(form.buyingPrice)}
+                            error={fieldErrors.buyingPrice}
+                            onValueChange={(v) => { setForm({ ...form, buyingPrice: v }); if (amountValue(v) > 0) sayProblem("buyingPrice"); }}
+                            onBlur={() => sayProblem("buyingPrice", amountValue(String(form.buyingPrice)) > 0 ? "" : t("products.errBuyingPrice"))}
+                          />
+                          <MoneyField
+                            id="product-sellingPrice"
+                            label={t("products.sellingPrice")}
+                            required
+                            value={priceText(form.sellingPrice)}
+                            error={fieldErrors.sellingPrice}
+                            onValueChange={(v) => { setForm({ ...form, sellingPrice: v }); if (amountValue(v) > 0) sayProblem("sellingPrice"); }}
+                            onBlur={() => sayProblem("sellingPrice", amountValue(String(form.sellingPrice)) > 0 ? "" : t("products.errSellingPrice"))}
+                          />
+                        </FieldGrid>
 
                         {!editingProduct && (
-                          <div className="grid grid-cols-2 gap-4">
-                            <div>
-                              <label className="text-sm font-bold mb-1 block text-foreground">Initial Stock</label>
-                              <Input type="number" value={Number(form.initialStock) === 0 ? "" : form.initialStock} onChange={(e) => setForm({ ...form, initialStock: e.target.value })} min="0" placeholder="0" className="h-11 rounded-xl bg-background" />
-                            </div>
-                            <div>
-                              <label className="text-sm font-bold mb-1 block text-foreground">{t("products.unit")}</label>
+                          <FieldGrid cols={2}>
+                            <NumberField
+                              id="product-initialStock"
+                              label={t("products.initialStock")}
+                              inputMode="numeric"
+                              value={priceText(form.initialStock)}
+                              hint={t("products.initialStockHint")}
+                              onValueChange={(v) => setForm({ ...form, initialStock: v })}
+                            />
+                            <Field id="product-unit" label={t("products.unit")} wire={false}>
                               <Select value={form.unit} onValueChange={(v) => setForm({ ...form, unit: v })}>
-                                <SelectTrigger className="h-11 rounded-xl bg-background"><SelectValue /></SelectTrigger>
+                                <SelectTrigger {...fieldA11y("product-unit")} className="min-h-11 rounded-xl bg-background text-base">
+                                  <SelectValue />
+                                </SelectTrigger>
                                 <SelectContent>
-                                  {units.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+                                  {units.map((u) => <SelectItem key={u} value={u}>{unitLabel(u, t)}</SelectItem>)}
                                 </SelectContent>
                               </Select>
-                            </div>
-                          </div>
+                            </Field>
+                          </FieldGrid>
                         )}
                         {editingProduct && (
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">{t("products.unit")}</label>
+                          <Field id="product-unit" label={t("products.unit")} wire={false}>
                             <Select value={form.unit} onValueChange={(v) => setForm({ ...form, unit: v })}>
-                              <SelectTrigger className="h-11 rounded-xl bg-background"><SelectValue /></SelectTrigger>
+                              <SelectTrigger {...fieldA11y("product-unit")} className="min-h-11 rounded-xl bg-background text-base">
+                                <SelectValue />
+                              </SelectTrigger>
                               <SelectContent>
-                                {units.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+                                {units.map((u) => <SelectItem key={u} value={u}>{unitLabel(u, t)}</SelectItem>)}
                               </SelectContent>
                             </Select>
-                          </div>
+                          </Field>
                         )}
                         
-                        {permissions.canViewDashboardProfit && Number(form.buyingPrice) > 0 && Number(form.sellingPrice) > 0 && (
+                        {permissions.canViewDashboardProfit && amountValue(form.buyingPrice) > 0 && amountValue(form.sellingPrice) > 0 && (
                           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-primary/5 border border-primary/10 text-sm">
                             <span className="text-muted-foreground">{t("products.profit")}:</span>
-                            <span className={`font-black ${Number(form.sellingPrice) - Number(form.buyingPrice) > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}>
-                              {formatTZS(Number(form.sellingPrice) - Number(form.buyingPrice))}
+                            <span className={`font-black ${amountValue(form.sellingPrice) - amountValue(form.buyingPrice) > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}>
+                              {formatTZS(amountValue(form.sellingPrice) - amountValue(form.buyingPrice))}
                             </span>
                             <span className="text-muted-foreground mx-2">|</span>
                             <span className="text-muted-foreground">{t("products.margin")}:</span>
                             <span className="font-bold text-foreground">
-                              {((Number(form.sellingPrice) - Number(form.buyingPrice)) / Number(form.buyingPrice) * 100).toFixed(0)}%
+                              {((amountValue(form.sellingPrice) - amountValue(form.buyingPrice)) / amountValue(form.buyingPrice) * 100).toFixed(0)}%
                             </span>
                           </div>
                         )}
 
-                        <div className="pt-4 border-t border-border/50">
-                          <label className="text-xs font-black uppercase tracking-widest text-muted-foreground block mb-3">Tiers & Wholesale Pricing</label>
-                          <div className="space-y-3">
-                            <div className="flex items-center gap-3 bg-background p-3 rounded-xl border border-border/50">
-                              <div className="flex-1">
-                                <label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block mb-1">Min Order Qty (B2B)</label>
-                                <Input 
-                                  type="number" 
-                                  value={form.moq} 
-                                  onChange={(e) => setForm({ ...form, moq: e.target.value })} 
-                                  min="1" 
-                                  className="h-9 rounded-lg text-xs font-bold" 
-                                  placeholder="1"
-                                />
-                              </div>
-                            </div>
-                            
-                            {form.prices && form.prices.map((pRecord, pIdx) => (
-                              <div key={pIdx} className="flex items-center gap-2 bg-background p-3 rounded-xl border border-border/50 relative">
-                                <div className="flex-1">
-                                  <Select
-                                    value={pRecord.type}
-                                    onValueChange={(val) => {
+                        <div className="border-t border-border/50 pt-4">
+                          <p className="mb-2 text-xs font-black uppercase tracking-widest text-muted-foreground">
+                            {t("products.tiersHeading")}
+                          </p>
+                          <NumberField
+                            id="product-moq"
+                            label={t("products.minOrderQty")}
+                            inputMode="numeric"
+                            value={priceText(form.moq)}
+                            hint={t("products.minOrderQtyHint")}
+                            className="max-w-56 pb-1"
+                            onValueChange={(v) => setForm({ ...form, moq: v })}
+                          />
+                          <div className="mt-3 space-y-2">
+                            {(form.prices || []).map((pRecord, pIdx) => (
+                              <div key={pIdx} className="rounded-xl border border-border/50 bg-background p-3">
+                                <div className="grid grid-cols-1 items-end gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                                  <Field id={`product-tier-type-${pIdx}`} label={t("products.tierType")} wire={false}>
+                                    <Select
+                                      value={pRecord.type}
+                                      onValueChange={(val) => {
+                                        const updated = [...(form.prices || [])];
+                                        updated[pIdx] = { ...updated[pIdx], type: val };
+                                        setForm({ ...form, prices: updated });
+                                      }}
+                                    >
+                                      <SelectTrigger {...fieldA11y(`product-tier-type-${pIdx}`)} className="min-h-11 rounded-xl bg-background text-base">
+                                        <SelectValue />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        <SelectItem value="wholesale">{t("products.tierWholesale")}</SelectItem>
+                                        <SelectItem value="corporate">{t("products.tierCorporate")}</SelectItem>
+                                        <SelectItem value="promotional">{t("products.tierPromo")}</SelectItem>
+                                      </SelectContent>
+                                    </Select>
+                                  </Field>
+                                  <MoneyField
+                                    id={`product-tier-price-${pIdx}`}
+                                    label={t("products.tierPrice")}
+                                    value={priceText(pRecord.price)}
+                                    onValueChange={(v) => {
                                       const updated = [...(form.prices || [])];
-                                      updated[pIdx] = { ...updated[pIdx], type: val };
+                                      updated[pIdx] = { ...updated[pIdx], price: v };
                                       setForm({ ...form, prices: updated });
                                     }}
-                                  >
-                                    <SelectTrigger className="h-9 rounded-lg text-xs font-bold">
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      <SelectItem value="wholesale">Wholesale</SelectItem>
-                                      <SelectItem value="corporate">Corporate</SelectItem>
-                                      <SelectItem value="promotional">Promo</SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                </div>
-                                <div className="flex-1">
-                                  <Input
-                                    type="number"
-                                    value={pRecord.price}
-                                    onChange={(e) => {
-                                      const updated = [...(form.prices || [])];
-                                      updated[pIdx] = { ...updated[pIdx], price: e.target.value };
-                                      setForm({ ...form, prices: updated });
-                                    }}
-                                    className="h-9 rounded-lg text-xs font-bold"
-                                    placeholder="Price"
                                   />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = (form.prices || []).filter((_, idx) => idx !== pIdx);
+                                      setForm({ ...form, prices: updated });
+                                    }}
+                                    aria-label={t("products.removeTier")}
+                                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border/60 px-3 text-xs font-bold text-muted-foreground hover:bg-destructive/10 hover:text-destructive sm:w-11 sm:px-0"
+                                  >
+                                    <X className="h-4 w-4" />
+                                    <span className="sm:hidden">{t("products.removeTier")}</span>
+                                  </button>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const updated = (form.prices || []).filter((_, idx) => idx !== pIdx);
-                                    setForm({ ...form, prices: updated });
-                                  }}
-                                  className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors"
-                                >
-                                  <X className="h-4 w-4" />
-                                </button>
                               </div>
                             ))}
 
                             <Button
                               type="button"
                               variant="outline"
-                              size="sm"
                               onClick={() => {
                                 const currentPrices = form.prices || [];
                                 const typesUsed = currentPrices.map(p => p.type);
@@ -975,71 +1092,115 @@ export default function Products() {
                                 if (typesUsed.includes("corporate")) nextType = "promotional";
                                 setForm({ ...form, prices: [...currentPrices, { type: nextType, price: "" }] });
                               }}
-                              className="w-full h-9 rounded-xl text-xs font-bold border-dashed border-2 bg-background"
+                              className="min-h-11 w-full rounded-xl border-2 border-dashed bg-background text-sm font-bold"
                             >
-                              + Add Price Tier
+                              {t("products.addTier")}
                             </Button>
                           </div>
                         </div>
-                      </div>
+                      </FormSection>
                     </div>
 
                       {/* DETAILS COLUMN */}
                       <div className="space-y-6">
                       {/* ADVANCED */}
-                      <div className="p-5 rounded-2xl border bg-card/50 shadow-sm space-y-4">
-                        <h3 className="font-bold text-lg flex items-center gap-2"><Box className="h-5 w-5 text-primary" /> Ziada</h3>
-                        <div className="grid grid-cols-2 gap-4">
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">SKU</label>
-                            <Input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className="h-11 rounded-xl bg-background" />
-                          </div>
-                          <div>
-                            <label className="text-sm font-bold mb-1 block text-foreground">Barcode</label>
-                            <Input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} className="h-11 rounded-xl bg-background" />
-                          </div>
-                        </div>
-                        <div>
-                          <label className="text-sm font-bold mb-1 block text-foreground">{t("products.location")}</label>
-                          <Input value={form.storeLocation} onChange={(e) => setForm({ ...form, storeLocation: e.target.value })} placeholder="Mfano: Aisle 4, Side B" className="h-11 rounded-xl bg-background" />
-                        </div>
-                      </div>
+                      <FormSection
+                        id="product-extras"
+                        title={t("products.sectionAdvanced")}
+                        icon={<Box className="h-5 w-5" />}
+                        collapsible
+                        defaultOpen={Boolean(editingProduct && (form.sku || form.barcode || form.storeLocation))}
+                        errorCount={["sku", "barcode", "storeLocation"].filter((f) => fieldErrors[f]).length}
+                      >
+                        <FieldGrid cols={2}>
+                          <Field
+                            id="product-sku"
+                            label={t("products.sku")}
+                            hint={t("products.skuHint")}
+                          >
+                            <Input
+                              value={form.sku}
+                              onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                              autoComplete="off"
+                              className="min-h-11 rounded-xl bg-background text-base font-mono"
+                            />
+                          </Field>
+                          <BarcodeField
+                            id="product-barcode"
+                            label={t("products.barcode")}
+                            value={form.barcode}
+                            expectedLength={13}
+                            error={fieldErrors.barcode}
+                            onScan={() => {
+                              setBarcodeScanNonce((n) => n + 1);
+                              setBarcodeScanOpen(true);
+                            }}
+                            onValueChange={(raw) => setForm({ ...form, barcode: raw })}
+                          />
+                        </FieldGrid>
+                        <Field id="product-storeLocation" label={t("products.location")} hint={t("products.locationHint")}>
+                          <Input
+                            value={form.storeLocation}
+                            onChange={(e) => setForm({ ...form, storeLocation: e.target.value })}
+                            placeholder={t("products.locationExample")}
+                            autoComplete="off"
+                            className="min-h-11 rounded-xl bg-background text-base"
+                          />
+                        </Field>
+                      </FormSection>
 
                       {/* PUBLISHING */}
-                      <div className="p-5 rounded-2xl border bg-card/50 shadow-sm space-y-4">
-                        <h3 className="font-bold text-lg flex items-center gap-2"><Share2 className="h-5 w-5 text-primary" /> Usambazaji</h3>
+                      <FormSection
+                        id="product-publishing"
+                        title={t("products.sectionPublishing")}
+                        icon={<Share2 className="h-5 w-5" />}
+                        collapsible
+                        defaultOpen={false}
+                      >
                         <div className="space-y-3">
-                          <div className="flex items-center justify-between p-3 rounded-xl bg-background border border-border/50 hover:border-primary/30 transition-colors">
-                            <div className="flex items-center gap-3">
-                              <Store className="h-5 w-5 text-primary shrink-0" />
-                              <div className="space-y-0.5">
-                                <Label className="text-sm font-bold leading-none cursor-pointer">Twende duka marketplace</Label>
-                                <p className="text-[10px] text-muted-foreground">Onyesha bidhaa mtandaoni</p>
-                              </div>
-                            </div>
-                            <Switch checked={form.publishToDirectory} onCheckedChange={(checked) => setForm({ ...form, publishToDirectory: checked })} />
-                          </div>
-                          
-                          <div className="flex items-center justify-between p-3 rounded-xl bg-background border border-border/50 hover:border-primary/30 transition-colors">
-                            <div className="flex items-center gap-3">
-                              <Package className="h-5 w-5 text-primary shrink-0" />
-                              <div className="space-y-0.5">
-                                <Label className="text-sm font-bold leading-none cursor-pointer">Tulete App</Label>
-                                <p className="text-[10px] text-muted-foreground">Inaweza kuagizwa mtandaoni</p>
-                              </div>
-                            </div>
-                            <Switch checked={form.publishToDeliveryApp} onCheckedChange={(checked) => setForm({ ...form, publishToDeliveryApp: checked })} />
-                          </div>
-
-                          <div className="flex items-center justify-between p-3 rounded-xl bg-background border border-border/50 hover:border-[#1877F2]/50 transition-colors">
-                            <div className="flex items-center gap-3">
-                              <Facebook className="h-5 w-5 text-[#1877F2] shrink-0" />
-                              <div className="space-y-0.5">
-                                <Label className="text-sm font-bold leading-none text-[#1877F2] cursor-pointer">Facebook & Instagram</Label>
-                                <p className="text-[10px] text-muted-foreground">Post mtandaoni ukisave</p>
-                              </div>
-                            </div>
+                          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/50 bg-background p-3 hover:border-primary/30">
+                            <span className="flex min-w-0 items-center gap-3">
+                              <Store className="h-5 w-5 shrink-0 text-primary" />
+                              <span className="min-w-0">
+                                <span className="block text-sm font-bold leading-tight">{t("intake.publishDirectoryTitle")}</span>
+                                <span className="block text-xs leading-tight text-muted-foreground">{t("intake.publishDirectoryDesc")}</span>
+                              </span>
+                            </span>
                             <Switch
+                              id="product-publish-directory"
+                              className="shrink-0"
+                              checked={form.publishToDirectory}
+                              onCheckedChange={(checked) => setForm({ ...form, publishToDirectory: checked })}
+                            />
+                          </label>
+
+                          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/50 bg-background p-3 hover:border-primary/30">
+                            <span className="flex min-w-0 items-center gap-3">
+                              <Package className="h-5 w-5 shrink-0 text-primary" />
+                              <span className="min-w-0">
+                                <span className="block text-sm font-bold leading-tight">{t("intake.publishDeliveryTitle")}</span>
+                                <span className="block text-xs leading-tight text-muted-foreground">{t("intake.publishDeliveryDesc")}</span>
+                              </span>
+                            </span>
+                            <Switch
+                              id="product-publish-delivery"
+                              className="shrink-0"
+                              checked={form.publishToDeliveryApp}
+                              onCheckedChange={(checked) => setForm({ ...form, publishToDeliveryApp: checked })}
+                            />
+                          </label>
+
+                          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/50 bg-background p-3 hover:border-[#1877F2]/50">
+                            <span className="flex min-w-0 items-center gap-3">
+                              <Facebook className="h-5 w-5 shrink-0 text-[#1877F2]" />
+                              <span className="min-w-0">
+                                <span className="block text-sm font-bold leading-tight text-[#1877F2]">{t("intake.publishFacebookTitle")}</span>
+                                <span className="block text-xs leading-tight text-muted-foreground">{t("intake.publishFacebookDesc")}</span>
+                              </span>
+                            </span>
+                            <Switch
+                              id="product-publish-facebook"
+                              className="shrink-0"
                               checked={form.publishToFacebook}
                               onCheckedChange={(checked) => {
                                 if (!fbConnected) {
@@ -1049,35 +1210,47 @@ export default function Products() {
                                 setForm({ ...form, publishToFacebook: checked });
                               }}
                             />
-                          </div>
+                          </label>
                         </div>
-                      </div>
+                      </FormSection>
 
                     </div>
                   </div>
                   </div>
 
                   {/* FORM ACTIONS */}
-                  <div className="flex shrink-0 flex-col sm:flex-row gap-3 pt-4 border-t border-border/40">
-                    <Button type="submit" className="flex-1 h-12 rounded-xl font-bold text-md" disabled={submitting || compressing}>
-                      {submitting ? <Loader2 className="h-5 w-5 animate-spin mr-2" /> : (editingProduct ? t("products.update") : t("common.add"))}
+                  <div className="flex shrink-0 flex-col gap-3 border-t border-border/40 pt-4 sm:flex-row">
+                    <Button type="submit" className="min-h-11 flex-1 rounded-xl text-base font-bold" disabled={submitting || compressing}>
+                      {submitting ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : (editingProduct ? t("products.update") : t("common.add"))}
                     </Button>
                     {!editingProduct && (
                       <Button
                         type="button"
                         variant="secondary"
-                        className="flex-1 sm:flex-none h-12 rounded-xl font-bold px-8"
-                        disabled={submitting || compressing || !form.name || form.categories.length === 0 || Number(form.sellingPrice) <= 0}
+                        className="min-h-11 flex-1 rounded-xl px-6 font-bold sm:flex-none"
+                        disabled={submitting || compressing}
                         onClick={async () => {
                           const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
                           await handleSubmit(fakeEvent, true);
                         }}
                       >
-                        <Plus className="h-4 w-4 mr-2" />
+                        <Plus className="mr-2 h-4 w-4" />
                         {t("products.addAnother")}
                       </Button>
                     )}
                   </div>
+                  {barcodeScanOpen && (
+                    <BarcodeScanner
+                      key={barcodeScanNonce}
+                      isOpen
+                      onClose={() => setBarcodeScanOpen(false)}
+                      onResult={(code) => {
+                        setForm({ ...form, barcode: code.replace(/[^\w-]/g, "") });
+                        setBarcodeScanOpen(false);
+                      }}
+                      title={t("products.scanBarcodeTitle")}
+                    />
+                  )}
                 </form>
               </DialogContent>
 
@@ -1203,24 +1376,30 @@ export default function Products() {
             variant="ghost"
             size="icon"
             onClick={() => setViewMode("grid")}
+            aria-label={t("common.viewGrid")}
+            aria-pressed={viewMode === "grid"}
+            title={t("common.viewGrid")}
             className={cn(
-              "h-9 w-9 rounded-lg transition-all",
+              "h-11 w-11 rounded-lg transition-all",
               viewMode === "grid" ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
-            <LayoutGrid className="h-4 w-4" />
+            <LayoutGrid className="h-5 w-5" />
           </Button>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             onClick={() => setViewMode("table")}
+            aria-label={t("common.viewTable")}
+            aria-pressed={viewMode === "table"}
+            title={t("common.viewTable")}
             className={cn(
-              "h-9 w-9 rounded-lg transition-all",
+              "h-11 w-11 rounded-lg transition-all",
               viewMode === "table" ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
-            <List className="h-4 w-4" />
+            <List className="h-5 w-5" />
           </Button>
         </div>
       </div>
@@ -1301,15 +1480,15 @@ export default function Products() {
                       <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
                         {isOutOfStock ? (
                           <span className="bg-destructive text-destructive-foreground text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm">
-                            Mwisho stoo
+                            {t("products.badgeNoStock")}
                           </span>
                         ) : isLowStock ? (
                           <span className="bg-amber-500 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm">
-                            Chache
+                            {t("products.badgeLowStock")}
                           </span>
                         ) : (
                           <span className="bg-emerald-500 text-white text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shadow-sm">
-                            Tele
+                            {t("products.badgeInStock")}
                           </span>
                         )}
                       </div>
@@ -1320,7 +1499,8 @@ export default function Products() {
                           <button
                             onClick={() => setDetailProduct(p)}
                             className="p-2 bg-background hover:bg-muted text-foreground hover:text-primary rounded-xl transition-all hover:scale-105 shadow-sm border border-border/40"
-                            title="Detail"
+                            title={t("products.view")}
+                            aria-label={`${t("products.view")}: ${p.name}`}
                           >
                             <Eye className="h-4 w-4" />
                           </button>
@@ -1329,6 +1509,7 @@ export default function Products() {
                               onClick={() => setSerialsProduct(p)}
                               className="p-2 bg-background hover:bg-muted text-foreground hover:text-primary rounded-xl transition-all hover:scale-105 shadow-sm border border-border/40"
                               title={t("serials.title")}
+                              aria-label={`${t("serials.title")}: ${p.name}`}
                             >
                               <ScanLine className="h-4 w-4" />
                             </button>
@@ -1337,7 +1518,8 @@ export default function Products() {
                             <button
                               onClick={() => handleEdit(p)}
                               className="p-2 bg-background hover:bg-muted text-foreground hover:text-primary rounded-xl transition-all hover:scale-105 shadow-sm border border-border/40"
-                              title="Edit"
+                              title={t("common.edit")}
+                              aria-label={`${t("common.edit")}: ${p.name}`}
                             >
                               <Edit className="h-4 w-4" />
                             </button>
@@ -1346,7 +1528,8 @@ export default function Products() {
                             <button
                               onClick={() => handleDuplicate(p)}
                               className="p-2 bg-background hover:bg-muted text-foreground hover:text-primary rounded-xl transition-all hover:scale-105 shadow-sm border border-border/40"
-                              title="Duplicate"
+                              title={t("products.duplicate")}
+                              aria-label={`${t("products.duplicate")}: ${p.name}`}
                             >
                               <Copy className="h-4 w-4" />
                             </button>
@@ -1355,7 +1538,8 @@ export default function Products() {
                             <button
                               onClick={() => setProductToDelete(p)}
                               className="p-2 bg-destructive/10 text-destructive hover:bg-destructive hover:text-white rounded-xl transition-all hover:scale-105 shadow-sm border border-destructive/20"
-                              title="Delete"
+                              title={t("common.delete")}
+                              aria-label={`${t("common.delete")}: ${p.name}`}
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1370,8 +1554,10 @@ export default function Products() {
                               trigger={
                                 <button
                                   className="px-2.5 py-1 bg-background hover:bg-primary hover:text-primary-foreground text-foreground rounded-xl flex items-center gap-1 transition-all hover:scale-105 shadow-sm border border-border/40 text-[10px] font-bold"
+                                  title={t("products.aiAd")}
+                                  aria-label={`${t("products.aiAd")}: ${p.name}`}
                                 >
-                                  <Sparkles className="h-3 w-3 text-primary group-hover:text-primary-foreground" /> Tangazo AI
+                                  <Sparkles className="h-3 w-3 text-primary group-hover:text-primary-foreground" /> {t("products.aiAdShort")}
                                 </button>
                               }
                             />
@@ -1381,7 +1567,7 @@ export default function Products() {
                             <button
                               onClick={() => setProductToShare(p)}
                               className="p-2 bg-background hover:bg-[#1877F2]/10 text-[#1877F2] rounded-xl transition-all hover:scale-105 shadow-sm border border-border/40"
-                              title="Post to Facebook"
+                              title={t("products.postFacebook")} aria-label={`${t("products.postFacebook")}: ${p.name}`}
                             >
                               <Facebook className="h-4 w-4" />
                             </button>
@@ -1390,7 +1576,7 @@ export default function Products() {
                             <button
                               onClick={() => setProductToShareTikTok(p)}
                               className="p-2 bg-background hover:bg-black/10 dark:hover:bg-white/10 text-foreground rounded-xl transition-all hover:scale-105 shadow-sm border border-border/40"
-                              title="Post to TikTok"
+                              title={t("products.postTikTok")} aria-label={`${t("products.postTikTok")}: ${p.name}`}
                             >
                               <TikTokIcon className="h-4 w-4" />
                             </button>
@@ -1423,22 +1609,22 @@ export default function Products() {
 
                     {/* Touch action row (mobile only) */}
                     <div className="flex border-t border-border/30 md:hidden bg-muted/20">
-                      <button onClick={() => setDetailProduct(p)} className="flex-1 py-2 text-center text-muted-foreground hover:text-primary border-r border-border/30 flex justify-center"><Eye className="h-4 w-4" /></button>
+                      <button onClick={() => setDetailProduct(p)} aria-label={`${t("products.view")}: ${p.name}`} className="flex min-h-11 flex-1 items-center justify-center border-r border-border/30 text-muted-foreground hover:text-primary"><Eye className="h-4 w-4" /></button>
                       {p.requiresImei && (
-                        <button onClick={() => setSerialsProduct(p)} className="flex-1 py-2 text-center text-muted-foreground hover:text-primary border-r border-border/30 flex justify-center" title={t("serials.title")}><ScanLine className="h-4 w-4" /></button>
+                        <button onClick={() => setSerialsProduct(p)} aria-label={`${t("serials.title")}: ${p.name}`} className="flex min-h-11 flex-1 items-center justify-center border-r border-border/30 text-muted-foreground hover:text-primary"><ScanLine className="h-4 w-4" /></button>
                       )}
                       {permissions.canEditProduct && (
-                        <button onClick={() => handleEdit(p)} className="flex-1 py-2 text-center text-muted-foreground hover:text-primary border-r border-border/30 flex justify-center"><Edit className="h-4 w-4" /></button>
+                        <button onClick={() => handleEdit(p)} aria-label={`${t("common.edit")}: ${p.name}`} className="flex min-h-11 flex-1 items-center justify-center border-r border-border/30 text-muted-foreground hover:text-primary"><Edit className="h-4 w-4" /></button>
                       )}
                       {permissions.canAddProduct && (
-                        <button onClick={() => handleDuplicate(p)} className="flex-1 py-2 text-center text-muted-foreground hover:text-primary border-r border-border/30 flex justify-center"><Copy className="h-4 w-4" /></button>
+                        <button onClick={() => handleDuplicate(p)} aria-label={`${t("products.duplicate")}: ${p.name}`} className="flex min-h-11 flex-1 items-center justify-center border-r border-border/30 text-muted-foreground hover:text-primary"><Copy className="h-4 w-4" /></button>
                       )}
                       {currentShop && (
                         <AIAdGeneratorDialog 
                           shop={currentShop} 
                           product={p} 
                           trigger={
-                            <button className="flex-1 py-2 text-center text-primary/80 hover:text-primary flex justify-center"><Sparkles className="h-4 w-4 flex items-center justify-center" /></button>
+                            <button aria-label={`${t("products.aiAd")}: ${p.name}`} className="flex min-h-11 flex-1 items-center justify-center text-primary/80 hover:text-primary"><Sparkles className="h-4 w-4" /></button>
                           }
                         />
                       )}
@@ -1512,26 +1698,26 @@ export default function Products() {
                           </span>
                         </td>
                         <td className="py-4 text-right">
-                          <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => setDetailProduct(p)} className="p-1.5 hover:bg-background rounded-md shadow-sm border transition-all hover:text-primary" title="View"><Eye className="h-4 w-4" /></button>
+                          <div className="flex justify-end gap-1">
+                            <button onClick={() => setDetailProduct(p)} className="flex min-h-11 min-w-11 items-center justify-center rounded-md border shadow-sm transition-all hover:bg-background hover:text-primary" title={t("products.view")} aria-label={`${t("products.view")}: ${p.name}`}><Eye className="h-4 w-4" /></button>
                             {p.requiresImei && (
-                              <button onClick={() => setSerialsProduct(p)} className="p-1.5 hover:bg-background rounded-md shadow-sm border transition-all hover:text-primary" title={t("serials.title")}><ScanLine className="h-4 w-4" /></button>
+                              <button onClick={() => setSerialsProduct(p)} className="flex min-h-11 min-w-11 items-center justify-center rounded-md border shadow-sm transition-all hover:bg-background hover:text-primary" title={t("serials.title")} aria-label={`${t("serials.title")}: ${p.name}`}><ScanLine className="h-4 w-4" /></button>
                             )}
                             {permissions.canEditProduct && (
-                              <button onClick={() => handleEdit(p)} className="p-1.5 hover:bg-background rounded-md shadow-sm border transition-all hover:text-primary" title="Edit"><Edit className="h-4 w-4" /></button>
+                              <button onClick={() => handleEdit(p)} className="flex min-h-11 min-w-11 items-center justify-center rounded-md border shadow-sm transition-all hover:bg-background hover:text-primary" title={t("common.edit")} aria-label={`${t("common.edit")}: ${p.name}`}><Edit className="h-4 w-4" /></button>
                             )}
                             {permissions.canAddProduct && (
-                              <button onClick={() => handleDuplicate(p)} className="p-1.5 hover:bg-background rounded-md shadow-sm border transition-all hover:text-primary" title="Duplicate"><Copy className="h-4 w-4" /></button>
+                              <button onClick={() => handleDuplicate(p)} className="flex min-h-11 min-w-11 items-center justify-center rounded-md border shadow-sm transition-all hover:bg-background hover:text-primary" title={t("products.duplicate")} aria-label={`${t("products.duplicate")}: ${p.name}`}><Copy className="h-4 w-4" /></button>
                             )}
                             {permissions.canDeleteProduct && (
-                              <button onClick={() => setProductToDelete(p)} className="p-1.5 hover:bg-destructive/10 rounded-md shadow-sm border border-destructive/20 transition-all text-destructive" title="Delete"><Trash2 className="h-4 w-4" /></button>
+                              <button onClick={() => setProductToDelete(p)} className="flex min-h-11 min-w-11 items-center justify-center rounded-md border border-destructive/20 text-destructive shadow-sm transition-all hover:bg-destructive/10" title={t("common.delete")} aria-label={`${t("common.delete")}: ${p.name}`}><Trash2 className="h-4 w-4" /></button>
                             )}
                             {currentShop && (
                               <AIAdGeneratorDialog 
                                 shop={currentShop} 
                                 product={p} 
                                 trigger={
-                                  <button className="p-1.5 hover:bg-primary/10 rounded-md shadow-sm border transition-all" title="Generate AI Ad">
+                                  <button className="flex min-h-11 min-w-11 items-center justify-center rounded-md border shadow-sm transition-all hover:bg-primary/10" title={t("products.aiAd")} aria-label={`${t("products.aiAd")}: ${p.name}`}>
                                     <Sparkles className="h-4 w-4 text-primary" />
                                   </button>
                                 }
@@ -1541,7 +1727,7 @@ export default function Products() {
                               <button
                                 onClick={() => setProductToShare(p)}
                                 className="p-1.5 hover:bg-blue-50 rounded-md shadow-sm border border-blue-100 transition-all text-[#1877F2]"
-                                title="Post to Facebook"
+                                title={t("products.postFacebook")} aria-label={`${t("products.postFacebook")}: ${p.name}`}
                               >
                                 <Facebook className="h-4 w-4" />
                               </button>
@@ -1550,7 +1736,7 @@ export default function Products() {
                               <button
                                 onClick={() => setProductToShareTikTok(p)}
                                 className="p-1.5 hover:bg-black/10 rounded-md shadow-sm border transition-all text-foreground"
-                                title="Post to TikTok"
+                                title={t("products.postTikTok")} aria-label={`${t("products.postTikTok")}: ${p.name}`}
                               >
                                 <TikTokIcon className="h-4 w-4" />
                               </button>

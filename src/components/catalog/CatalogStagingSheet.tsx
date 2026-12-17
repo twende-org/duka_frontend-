@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { TriangleAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { MoneyField, NumberField } from "@/components/forms/MoneyField";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -104,52 +104,34 @@ export default function CatalogStagingSheet({ open, lines, submitting, onClose, 
                   type="button"
                   onClick={() => onRemove(line.key)}
                   aria-label={`${t("catalog.remove")} ${shelfName(line.master, line.size, line.colour)}`}
-                  className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                  className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                <label className="space-y-1">
-                  <span className="block text-xs font-bold text-muted-foreground">
-                    {t("products.buyingPriceShort")}
-                  </span>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={line.buyingPrice}
-                    onChange={(e) => onUpdate(line.key, { buyingPrice: e.target.value })}
-                    placeholder="0"
-                    className="h-11 rounded-xl bg-background text-sm"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-xs font-bold text-muted-foreground">
-                    {t("products.sellingPriceShort")}
-                  </span>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={line.sellingPrice}
-                    onChange={(e) => onUpdate(line.key, { sellingPrice: e.target.value })}
-                    placeholder="0"
-                    className="h-11 rounded-xl bg-background text-sm"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="block text-xs font-bold text-muted-foreground">
-                    {t("sales.quantity")}
-                  </span>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={line.quantity}
-                    onChange={(e) => onUpdate(line.key, { quantity: e.target.value })}
-                    placeholder={line.master.requiresImei && line.devices.length > 0 ? String(line.devices.length) : "0"}
-                    className="h-11 rounded-xl bg-background text-sm"
-                  />
-                </label>
+              <div className="mt-1 grid grid-cols-2 gap-x-3">
+                <MoneyField
+                  id={`stage-${line.key}-buying`}
+                  label={t("products.buyingPriceShort")}
+                  value={line.buyingPrice}
+                  onValueChange={(raw) => onUpdate(line.key, { buyingPrice: raw })}
+                />
+                <MoneyField
+                  id={`stage-${line.key}-selling`}
+                  label={t("products.sellingPriceShort")}
+                  value={line.sellingPrice}
+                  onValueChange={(raw) => onUpdate(line.key, { sellingPrice: raw })}
+                />
+                <NumberField
+                  id={`stage-${line.key}-quantity`}
+                  label={t("sales.quantity")}
+                  inputMode="numeric"
+                  value={line.quantity}
+                  placeholder={line.master.requiresImei && line.devices.length > 0 ? String(line.devices.length) : "0"}
+                  className="col-span-2 sm:col-span-1"
+                  onValueChange={(raw) => onUpdate(line.key, { quantity: raw })}
+                />
               </div>
 
               {!line.master.requiresImei && line.master.alreadyAdded && (

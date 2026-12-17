@@ -42,6 +42,7 @@ import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { useAppSelector } from "@/store/hooks";
 import { cn, toSafeDate } from "@/lib/utils";
 import { ApiError } from "@/lib/api/errors";
+import { fieldErrorsOf } from "@/lib/api/fieldErrors";
 import { compressImage } from "@/lib/imageUtils";
 import { fileToDataUrl } from "@/lib/qr";
 import { toast } from "sonner";
@@ -115,18 +116,6 @@ const emptyDraft = (): CatalogRowDraft => ({
   name: "", brand: "", category: "", barcode: "", imageUrl: "", defaultWarranty: "",
   requiresImei: false, sizeOptions: [], colourOptions: [],
 });
-
-function fieldErrorsOf(error: unknown): Record<string, string> {
-  const data = error instanceof ApiError ? error.data : null;
-  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
-  const out: Record<string, string> = {};
-  for (const [field, value] of Object.entries(data as Record<string, unknown>)) {
-    if (field === "detail" || field === "non_field_errors") continue;
-    const message = Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
-    if (message) out[field] = message;
-  }
-  return out;
-}
 
 function formatDate(value?: string): string {
   if (!value) return "—";

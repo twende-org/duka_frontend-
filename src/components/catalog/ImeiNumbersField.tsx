@@ -113,57 +113,23 @@ export default function ImeiNumbersField({
 
   return (
     <div className={cn("space-y-2", className)}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-          {t("sales.imeiLabel")}
-          {required !== undefined && (
-            <span
-              className={cn(
-                "ml-2 rounded-full px-2 py-0.5 font-bold tabular-nums",
-                complete ? "bg-emerald-500/15 text-emerald-600" : "bg-amber-500/15 text-amber-600"
-              )}
-            >
-              {value.length}/{required}
-            </span>
-          )}
-        </span>
-        <div className="flex items-center gap-1.5">
-          {pasteOpen ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 rounded-lg px-2 text-xs"
-              onClick={() => setPasteOpen(false)}
-            >
-              <X className="h-3.5 w-3.5 mr-1" />{t("common.cancel")}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 rounded-lg px-2 text-xs"
-              disabled={disabled}
-              onClick={() => setPasteOpen(true)}
-            >
-              <ClipboardPaste className="h-3.5 w-3.5 mr-1" />{t("serials.paste")}
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 rounded-lg px-2 text-xs border-primary/30 text-primary hover:bg-primary/10"
-            disabled={disabled}
-            onClick={() => startScan(null)}
+      <span className="block min-w-0 text-[10px] font-black uppercase tracking-widest text-muted-foreground">
+        {t("sales.imeiLabel")}
+        {required !== undefined && (
+          <span
+            className={cn(
+              "ml-2 rounded-full px-2 py-0.5 font-bold tabular-nums",
+              complete ? "bg-emerald-500/15 text-emerald-600" : "bg-amber-500/15 text-amber-600"
+            )}
           >
-            <ScanLine className="h-3.5 w-3.5 mr-1" />{t("serials.scan")}
-          </Button>
-        </div>
-      </div>
+            {value.length}/{required}
+          </span>
+        )}
+      </span>
 
-      <div className="flex gap-2">
+      {/* The scanner button belongs on the same row as the box: a rep holds the phone in one hand and
+          the box in the other, and cannot reach a control the keyboard has pushed off screen. */}
+      <div className="flex items-center gap-2">
         <Input
           value={input}
           onChange={(event) => setInput(event.target.value)}
@@ -175,19 +141,45 @@ export default function ImeiNumbersField({
           }}
           disabled={disabled}
           inputMode="numeric"
+          autoComplete="off"
+          aria-label={t("sales.imeiLabel")}
           placeholder={placeholder ?? t("serials.placeholder")}
-          className="h-10 rounded-xl font-mono text-sm"
+          className="min-h-11 min-w-0 flex-1 rounded-xl bg-background font-mono text-base"
         />
-        <Button
+        <button
           type="button"
-          size="icon"
-          className="h-10 w-10 shrink-0 rounded-xl"
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           disabled={disabled || !input.trim()}
           onClick={commitInput}
           aria-label={t("serials.add")}
+          title={t("serials.add")}
         >
           <Hash className="h-4 w-4" />
-        </Button>
+        </button>
+        <button
+          type="button"
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary hover:bg-primary/20 disabled:opacity-50"
+          disabled={disabled}
+          onClick={() => startScan(null)}
+          aria-label={t("form.scanCode")}
+          title={t("serials.scan")}
+        >
+          <ScanLine className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          className={cn(
+            "flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border text-muted-foreground disabled:opacity-50",
+            pasteOpen ? "border-primary/30 bg-primary/10 text-primary" : "border-border/60 hover:bg-muted/60",
+          )}
+          disabled={disabled}
+          onClick={() => setPasteOpen((open) => !open)}
+          aria-label={t("serials.paste")}
+          aria-expanded={pasteOpen}
+          title={pasteOpen ? t("common.cancel") : t("serials.paste")}
+        >
+          {pasteOpen ? <X className="h-4 w-4" /> : <ClipboardPaste className="h-4 w-4" />}
+        </button>
       </div>
 
       {pasteOpen && (
@@ -198,13 +190,12 @@ export default function ImeiNumbersField({
             disabled={disabled}
             rows={3}
             placeholder={t("serials.pasteDevicesHint")}
-            className="rounded-lg font-mono text-xs bg-background"
+            className="rounded-lg bg-background font-mono text-base"
           />
           <div className="flex justify-end">
             <Button
               type="button"
-              size="sm"
-              className="h-8 rounded-lg px-3 text-xs"
+              className="min-h-11 rounded-xl px-4 text-sm"
               disabled={disabled || parseImeiGroups(pasteValue).length === 0}
               onClick={() => {
                 onChange([...value, ...parseImeiGroups(pasteValue)]);
@@ -228,14 +219,16 @@ export default function ImeiNumbersField({
               <span className="shrink-0 text-[10px] font-black uppercase tracking-wide text-muted-foreground">
                 {t("serials.deviceNumber").replace("{n}", String(groupIndex + 1))}
               </span>
-              <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {/* A clerk reads the box numbers back before saving — a rail you scroll sideways hides
+                  the second IMEI of a dual-SIM phone, which is exactly the one that causes trouble. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                 {group.map((imei) => {
                   const conflict = issues.onShelf.includes(imei) || issues.inList.includes(imei);
                   return (
                     <span
                       key={imei}
                       className={cn(
-                        "flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 font-mono text-[11px] font-semibold",
+                        "flex min-h-8 items-center gap-1 rounded-md border px-2 font-mono text-xs font-semibold",
                         conflict
                           ? "border-destructive/40 bg-destructive/5 text-destructive"
                           : "border-border/60 bg-muted/40"
@@ -247,9 +240,9 @@ export default function ImeiNumbersField({
                         onClick={() => removeImei(groupIndex, imei)}
                         disabled={disabled}
                         aria-label={`${t("catalog.remove")} ${imei}`}
-                        className="rounded-full text-muted-foreground hover:text-destructive"
+                        className="-mr-1 flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground hover:text-destructive"
                       >
-                        <X className="h-3 w-3" />
+                        <X className="h-3.5 w-3.5" />
                       </button>
                     </span>
                   );
@@ -267,44 +260,42 @@ export default function ImeiNumbersField({
                     }}
                     disabled={disabled}
                     inputMode="numeric"
+                    autoComplete="off"
+                    aria-label={t("serials.extraImei")}
                     placeholder={t("serials.extraImeiPlaceholder")}
-                    className="h-7 w-32 shrink-0 rounded-md px-2 font-mono text-[11px]"
+                    className="min-h-11 w-[min(11rem,45vw)] shrink-0 rounded-lg bg-background px-2 font-mono text-base"
                   />
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-0.5">
-                <Button
+              <div className="flex shrink-0 items-center">
+                <button
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 rounded-md"
+                  className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary disabled:opacity-50"
                   disabled={disabled}
                   onClick={() => startScan(groupIndex)}
                   aria-label={`${t("serials.scan")} ${t("serials.deviceNumber").replace("{n}", String(groupIndex + 1))}`}
                   title={t("serials.extraImei")}
                 >
-                  <ScanLine className="h-3.5 w-3.5" />
-                </Button>
-                <Button
+                  <ScanLine className="h-4 w-4" />
+                </button>
+                <button
                   type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7 rounded-md"
+                  className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-primary disabled:opacity-50"
                   disabled={disabled}
                   onClick={() => addingTo === groupIndex ? commitInput() : setAddingTo(groupIndex)}
                   aria-label={t("serials.extraImei")}
                   title={t("serials.extraImei")}
                 >
-                  {addingTo === groupIndex ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                </Button>
+                  {addingTo === groupIndex ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                </button>
                 <button
                   type="button"
                   onClick={() => onChange(value.filter((_, index) => index !== groupIndex))}
                   disabled={disabled}
                   aria-label={`${t("catalog.remove")} ${t("serials.deviceNumber").replace("{n}", String(groupIndex + 1))}`}
-                  className="rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  className="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
             </div>

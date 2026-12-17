@@ -47,7 +47,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Field } from "@/components/forms/Field";
+import { NumberField, amountValue } from "@/components/forms/MoneyField";
+import { fieldErrorsOf, generalErrorOf } from "@/lib/api/fieldErrors";
 import {
   Select,
   SelectContent,
@@ -107,6 +109,7 @@ export default function Inventory() {
   const [adjustmentQty, setAdjustmentQty] = useState<number | string>(0);
   const [adjustmentType, setAdjustmentType] = useState<"in" | "out">("in");
   const [adjustmentReason, setAdjustmentReason] = useState("");
+  const [adjustError, setAdjustError] = useState("");
   const [minStockLevel, setMinStockLevel] = useState<number | string>(5);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -265,13 +268,21 @@ export default function Inventory() {
     setMinStockLevel(inv?.minStock ?? 5);
     setAdjustmentQty(0);
     setAdjustmentReason("");
+    setAdjustError("");
     setAdjustmentType("in");
     setShowHistory(false);
     setIsManageModalOpen(true);
   };
 
   const onAdjust = async () => {
-    if (!managingProduct || !currentShopId || Number(adjustmentQty) <= 0) return;
+    if (!managingProduct || !currentShopId) return;
+    // A silent no-op taught clerks to press the button twice; say what is missing, on the field.
+    if (amountValue(adjustmentQty) <= 0) {
+      setAdjustError(t("products.errQuantity"));
+      document.getElementById("inventory-adjustQty")?.focus();
+      return;
+    }
+    setAdjustError("");
     try {
       await adjustStockMutation.mutateAsync({
         productId: managingProduct.id,
@@ -279,16 +290,17 @@ export default function Inventory() {
         shopId: currentShopId,
         branchId: currentBranchId || "",
         type: adjustmentType,
-        quantity: Number(adjustmentQty),
+        quantity: amountValue(adjustmentQty),
         reason: adjustmentReason || (adjustmentType === "in" ? "Restock" : "Adjustment"),
         userId: "system", 
         userName: "Mtumiaji",
       });
       setIsManageModalOpen(false);
-      toast.success("Stock adjusted successfully");
+      toast.success(t("inventory.adjusted"));
     } catch (err: unknown) { 
-      const error = err as Error;
-      toast.error(error.message); 
+      const fields = fieldErrorsOf(err);
+      if (fields.quantity) setAdjustError(fields.quantity);
+      toast.error(generalErrorOf(err) || (err as Error).message || t("common.error"));
     }
   };
 
@@ -524,24 +536,30 @@ export default function Inventory() {
             variant="ghost"
             size="icon"
             onClick={() => setViewMode("grid")}
+            aria-label={t("common.viewGrid")}
+            aria-pressed={viewMode === "grid"}
+            title={t("common.viewGrid")}
             className={cn(
-              "h-9 w-9 rounded-lg transition-all",
+              "h-11 w-11 rounded-lg transition-all",
               viewMode === "grid" ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
-            <LayoutGrid className="h-4 w-4" />
+            <LayoutGrid className="h-5 w-5" />
           </Button>
           <Button
             type="button"
             variant="ghost"
             size="icon"
             onClick={() => setViewMode("table")}
+            aria-label={t("common.viewTable")}
+            aria-pressed={viewMode === "table"}
+            title={t("common.viewTable")}
             className={cn(
-              "h-9 w-9 rounded-lg transition-all",
+              "h-11 w-11 rounded-lg transition-all",
               viewMode === "table" ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
-            <List className="h-4 w-4" />
+            <List className="h-5 w-5" />
           </Button>
         </div>
       </div>
@@ -640,19 +658,19 @@ export default function Inventory() {
 
                   <div className="flex justify-between items-end border-t pt-3 mt-auto">
                      <div className="text-left">
-                        <p className="text-[10px] font-medium text-muted-foreground uppercase leading-none mb-1">Stock</p>
+                        <p className="text-[10px] font-medium text-muted-foreground uppercase leading-none mb-1">{t("inventory.stockLabel")}</p>
                         <p className={cn("text-2xl font-bold leading-none", q <= m ? "text-destructive" : "text-foreground")}>{q}</p>
-                        <p className="text-[10px] text-muted-foreground mt-1">Min: {m}</p>
+                        <p className="text-[10px] text-muted-foreground mt-1">{t("inventory.minLabel")} {m}</p>
                      </div>
                      <div className="flex items-center gap-2">
                       {p.requiresImei && (
-                        <Button size="icon" variant="outline" onClick={() => setSerialsProduct(p)} className="rounded-lg" title={t("serials.title")}>
+                        <Button size="icon" variant="outline" onClick={() => setSerialsProduct(p)} className="min-h-11 min-w-11 rounded-lg" title={t("serials.title")} aria-label={`${t("serials.title")}: ${p.name}`}>
                           <ScanLine className="h-4 w-4" />
                         </Button>
                       )}
                       {permissions.canAdjustInventory && (
-                        <Button size="sm" variant="outline" onClick={() => handleManageStock(p)} className="rounded-lg">
-                          <Boxes className="h-4 w-4 mr-1.5" /> {t("inventory.dhibiti")}
+                        <Button variant="outline" onClick={() => handleManageStock(p)} className="min-h-11 rounded-lg">
+                          <Boxes className="mr-1.5 h-4 w-4" /> {t("inventory.dhibiti")}
                         </Button>
                       )}
                      </div>
@@ -722,20 +740,20 @@ export default function Inventory() {
                               size="icon"
                               variant="outline"
                               onClick={() => setSerialsProduct(p)}
-                              className="rounded-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                              className="min-h-11 min-w-11 rounded-lg"
                               title={t("serials.title")}
+                              aria-label={`${t("serials.title")}: ${p.name}`}
                             >
                               <ScanLine className="h-4 w-4" />
                             </Button>
                           )}
                           {permissions.canAdjustInventory && (
                             <Button
-                              size="sm"
                               variant="outline"
                               onClick={() => handleManageStock(p)}
-                              className="rounded-lg opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                              className="min-h-11 rounded-lg"
                             >
-                              <Boxes className="h-4 w-4 mr-1.5" /> {t("inventory.dhibiti")}
+                              <Boxes className="mr-1.5 h-4 w-4" /> {t("inventory.dhibiti")}
                             </Button>
                           )}
                         </div>
@@ -789,13 +807,13 @@ export default function Inventory() {
                     </div>
                     <div className="flex items-center gap-2">
                       {p.requiresImei && (
-                        <Button size="icon" variant="outline" onClick={() => setSerialsProduct(p)} className="rounded-lg" title={t("serials.title")}>
+                        <Button size="icon" variant="outline" onClick={() => setSerialsProduct(p)} className="min-h-11 min-w-11 rounded-lg" title={t("serials.title")} aria-label={`${t("serials.title")}: ${p.name}`}>
                           <ScanLine className="h-4 w-4" />
                         </Button>
                       )}
                       {permissions.canAdjustInventory && (
-                        <Button size="sm" variant="outline" onClick={() => handleManageStock(p)} className="rounded-lg">
-                          <Boxes className="h-4 w-4 mr-1.5" /> {t("inventory.dhibiti")}
+                        <Button variant="outline" onClick={() => handleManageStock(p)} className="min-h-11 rounded-lg">
+                          <Boxes className="mr-1.5 h-4 w-4" /> {t("inventory.dhibiti")}
                         </Button>
                       )}
                     </div>
@@ -845,10 +863,10 @@ export default function Inventory() {
             <DialogTitle>{t("inventory.manageTitle")}: {managingProduct?.name}</DialogTitle>
           </DialogHeader>
           <div className="mt-4">            <Tabs defaultValue="adjustments" className="w-full">
-              <TabsList className="grid w-full grid-cols-3 mb-4">
-                <TabsTrigger value="adjustments" className="text-xs">Marekebisho</TabsTrigger>
-                <TabsTrigger value="settings" className="text-xs">Mipangilio</TabsTrigger>
-                <TabsTrigger value="history" className="text-xs">Historia</TabsTrigger>
+              <TabsList className="mb-4 grid w-full grid-cols-3">
+                <TabsTrigger value="adjustments" className="text-xs">{t("inventory.tabAdjust")}</TabsTrigger>
+                <TabsTrigger value="settings" className="text-xs">{t("inventory.tabSettings")}</TabsTrigger>
+                <TabsTrigger value="history" className="text-xs">{t("inventory.tabHistory")}</TabsTrigger>
               </TabsList>
               
               <TabsContent value="adjustments" className="space-y-4">
@@ -856,33 +874,54 @@ export default function Inventory() {
                     <p className="text-[10px] font-bold text-muted-foreground uppercase mb-1">{t("inventory.currentStock")}</p>
                     <p className="text-3xl font-black text-primary">{managingProduct ? (getProductInv(managingProduct.id)?.quantity || 0) : 0}</p>
                  </div>
-                 <div className="space-y-4 border rounded-xl p-4 bg-muted/5">
+                 <div className="space-y-3 border rounded-xl p-4 bg-muted/5">
                     <div className="flex gap-2">
-                       <Button variant={adjustmentType === "in" ? "default" : "outline"} className="flex-1 h-9 text-xs" onClick={() => setAdjustmentType("in")}>{t("inventory.addStock")}</Button>
-                       <Button variant={adjustmentType === "out" ? "destructive" : "outline"} className="flex-1 h-9 text-xs" onClick={() => setAdjustmentType("out")}>{t("inventory.reduceStock")}</Button>
+                       <Button variant={adjustmentType === "in" ? "default" : "outline"} className="min-h-11 flex-1 text-sm" onClick={() => setAdjustmentType("in")}>{t("inventory.addStock")}</Button>
+                       <Button variant={adjustmentType === "out" ? "destructive" : "outline"} className="min-h-11 flex-1 text-sm" onClick={() => setAdjustmentType("out")}>{t("inventory.reduceStock")}</Button>
                     </div>
-                    <div className="space-y-3">
-                       <div>
-                          <Label className="text-[10px] font-bold uppercase mb-1 block">{t("inventory.quantity")} *</Label>
-                          <Input type="number" value={adjustmentQty === 0 ? "" : adjustmentQty} onChange={(e) => setAdjustmentQty(e.target.value)} placeholder="0" />
-                       </div>
-                       <div>
-                          <Label className="text-[10px] font-bold uppercase mb-1 block">{t("inventory.reason")}</Label>
-                          <Input value={adjustmentReason} onChange={(e) => setAdjustmentReason(e.target.value)} placeholder={t("inventory.reasonPlaceholder")} />
-                       </div>
-                       <Button className="w-full" onClick={onAdjust} disabled={Number(adjustmentQty) <= 0}>{t("inventory.execute")}</Button>
-                    </div>
+                    <NumberField
+                      id="inventory-adjustQty"
+                      label={t("inventory.quantity")}
+                      required
+                      inputMode="numeric"
+                      value={adjustmentQty === 0 ? "" : String(adjustmentQty)}
+                      error={adjustError}
+                      hint={t("inventory.qtyHint")}
+                      onValueChange={(raw) => { setAdjustmentQty(raw); if (amountValue(raw) > 0) setAdjustError(""); }}
+                      disabled={adjustStockMutation.isPending}
+                    />
+                    <Field id="inventory-adjustReason" label={t("inventory.reason")}>
+                      <Input
+                        value={adjustmentReason}
+                        onChange={(e) => setAdjustmentReason(e.target.value)}
+                        placeholder={t("inventory.reasonPlaceholder")}
+                        autoComplete="off"
+                        className="min-h-11 rounded-xl bg-background text-base"
+                      />
+                    </Field>
+                       <Button className="min-h-11 w-full text-base" onClick={onAdjust} disabled={adjustStockMutation.isPending}>
+                         {adjustStockMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                         {t("inventory.execute")}
+                       </Button>
                  </div>
               </TabsContent>
 
               <TabsContent value="settings">
-                 <div className="p-6 text-center border rounded-xl bg-muted/5 space-y-4">
-                    <p className="text-sm font-bold text-muted-foreground uppercase">{t("inventory.minStockLevelShort")}</p>
-                    <p className="text-xs text-muted-foreground">Kiwango hiki kinatumika kutoa tahadhari wakati mzigo unapopungua stoo.</p>
-                    <div className="flex items-center justify-center gap-2 mt-4">
-                       <Input type="number" value={minStockLevel === 0 ? "" : minStockLevel} onChange={(e) => setMinStockLevel(e.target.value)} placeholder="0" className="h-12 w-24 text-center text-xl font-bold" />
-                    </div>
-                    <Button className="w-full mt-4" onClick={onUpdateMinStock}><Edit className="h-4 w-4 mr-2" /> Hifadhi Kiwango</Button>
+                 <div className="space-y-3 rounded-xl border bg-muted/5 p-4 sm:p-6">
+                    <p className="text-sm font-bold uppercase text-muted-foreground">{t("inventory.minStockLevelShort")}</p>
+                    <p className="text-xs text-muted-foreground">{t("inventory.minStockHint")}</p>
+                    <NumberField
+                      id="inventory-minStock"
+                      label={t("inventory.minStockLabel")}
+                      inputMode="numeric"
+                      value={minStockLevel === 0 ? "" : String(minStockLevel)}
+                      className="max-w-40"
+                      onValueChange={(raw) => setMinStockLevel(raw)}
+                      disabled={updateMinStockMutation.isPending}
+                    />
+                    <Button className="min-h-11 w-full text-base" onClick={onUpdateMinStock} disabled={updateMinStockMutation.isPending}>
+                      <Edit className="mr-2 h-4 w-4" /> {t("inventory.saveMinStock")}
+                    </Button>
                  </div>
               </TabsContent>
 

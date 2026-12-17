@@ -268,8 +268,9 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
                 autoFocus
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                aria-label={t("catalog.searchPlaceholder")}
                 placeholder={t("catalog.searchPlaceholder")}
-                className="h-11 rounded-xl bg-background pl-9 text-sm"
+                className="h-11 min-h-11 rounded-xl bg-background pl-9 text-base"
               />
             </div>
             {hasTree && (

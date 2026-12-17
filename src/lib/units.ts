@@ -4,6 +4,31 @@
  */
 export const UNITS = ["pcs", "kg", "g", "litre", "ml", "box", "pack", "metre", "dozen", "pair", "set", "roll", "bag", "ctn"];
 
+import type { TranslationKey } from "@/lib/i18n";
+
+/** The stored value stays the code; what a rep reads is the word they sell in. */
+const UNIT_KEYS: Record<string, TranslationKey> = {
+  pcs: "unit.pcs",
+  kg: "unit.kg",
+  g: "unit.g",
+  litre: "unit.litre",
+  ml: "unit.ml",
+  box: "unit.box",
+  pack: "unit.pack",
+  metre: "unit.metre",
+  dozen: "unit.dozen",
+  pair: "unit.pair",
+  set: "unit.set",
+  roll: "unit.roll",
+  bag: "unit.bag",
+  ctn: "unit.ctn",
+};
+
+export function unitLabel(unit: string, t: (key: TranslationKey) => string): string {
+  const key = UNIT_KEYS[unit];
+  return key ? `${t(key)} (${unit})` : unit;
+}
+
 /** AI reads "pieces", "kilograms", "carton"… — map them onto the form's list. */
 const UNIT_SYNONYMS: Record<string, string> = {
   pieces: "pcs",
