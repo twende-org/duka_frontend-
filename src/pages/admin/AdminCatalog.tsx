@@ -35,6 +35,7 @@ import {
   type FieldValues,
 } from "@/components/admin/CatalogDetailFields";
 import { CatalogShelfDialog } from "@/components/admin/CatalogShelfDialog";
+import { CatalogWordForm } from "@/components/admin/CatalogWordForm";
 import CatalogDeskTree, { sectionNodeId, wordNodeId, wordNameOf } from "@/components/admin/CatalogDeskTree";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import CatalogEarningsCard from "@/components/admin/CatalogEarningsCard";
@@ -160,6 +161,7 @@ export default function AdminCatalog() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [wordForm, setWordForm] = useState<{ name: string; nameSw: string } | null>(null);
+  const [wordErrors, setWordErrors] = useState<Record<string, string>>({});
   const [clash, setClash] = useState<CatalogClashAnswer | null>(null);
   const [clashOpening, setClashOpening] = useState<string | null>(null);
   // The shelf list is typed against, not scrolled through, and the optional fields only
@@ -633,16 +635,31 @@ export default function AdminCatalog() {
   }
 
   async function handleAddWord() {
-    if (!wordForm?.name.trim() || !sectionKey) return;
+    if (!wordForm || !sectionKey) return;
+    const name = wordForm.name.trim();
+    const nameSw = wordForm.nameSw.trim();
+    // Both names or nothing. The English spelling is the key a merchant's own shelf row is
+    // built from when staff tap a product in, the Swahili one is what their pill shows, and a
+    // word filed with only half of that pair reads the wrong language everywhere at once.
+    if (!name || !nameSw) {
+      setWordErrors({ [name ? "nameSw" : "name"]: t("admin.catalogAddWordNeedsBoth") });
+      return;
+    }
+    setWordErrors({});
     try {
-      const word = await addCatalogWord({
-        section: sectionKey, name: wordForm.name.trim(), nameSw: wordForm.nameSw.trim(),
-      });
+      const word = await addCatalogWord({ section: sectionKey, name, nameSw });
       putWords(sectionKey, (prev) => [...prev, word].sort((a, b) => a.name.localeCompare(b.name)));
       setDraft((prev) => ({ ...prev, category: word.id }));
       setWordForm(null);
       toast.success(`${t("admin.catalogWordAddedToast")}: ${word.label}`);
     } catch (error) {
+      // Named on the box that caused it: a toast about "nameSw" does not tell a lead which of
+      // the two fields they left standing empty.
+      const map = fieldErrorsOf(error);
+      if (Object.keys(map).length) {
+        setWordErrors(map);
+        return;
+      }
       toast.error(error instanceof Error ? error.message : String(error));
     }
   }
@@ -1040,30 +1057,16 @@ export default function AdminCatalog() {
               )}
               <FormError text={errors.category} />
               {!wordForm && isLead && (
-                <button type="button" onClick={() => setWordForm({ name: "", nameSw: "" })}
+                <button type="button" onClick={() => { setWordForm({ name: "", nameSw: "" }); setWordErrors({}); }}
                   className="mt-1.5 text-xs font-medium text-primary hover:underline">
                   + {t("admin.catalogAddWord")}
                 </button>
               )}
               {wordForm && (
-                <div className="mt-2 space-y-2 rounded-md border border-border/60 p-2">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>div]:min-w-0">
-                    <Input aria-label={t("admin.catalogAddWordEn")} placeholder={t("admin.catalogAddWordEn")}
-                      value={wordForm.name}
-                      onChange={(event) => setWordForm({ ...wordForm, name: event.target.value })} />
-                    <Input aria-label={t("admin.catalogAddWordSw")} placeholder={t("admin.catalogAddWordSw")}
-                      value={wordForm.nameSw}
-                      onChange={(event) => setWordForm({ ...wordForm, nameSw: event.target.value })} />
-                  </div>
-                  <div className="flex gap-2">
-                    <Button type="button" size="sm" onClick={handleAddWord} disabled={!wordForm.name.trim()}>
-                      {t("admin.catalogAddWordSave")}
-                    </Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setWordForm(null)}>
-                      {t("admin.catalogCancel")}
-                    </Button>
-                  </div>
-                </div>
+                <CatalogWordForm value={wordForm} errors={wordErrors} busy={saving}
+                  onChange={(next) => setWordForm(next)}
+                  onSubmit={handleAddWord}
+                  onCancel={() => { setWordForm(null); setWordErrors({}); }} />
               )}
               {!wordForm && !wordEditor && isLead && pickedWord && (
                 <button type="button" onClick={() => setWordEditor(pickedWord)}

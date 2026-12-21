@@ -408,13 +408,16 @@ export async function fetchCatalogWords(section: string): Promise<CatalogWord[]>
 export async function addCatalogWord(input: {
   section: string;
   name: string;
-  nameSw?: string;
+  // Not optional any more, and no blank default: the label is what a merchant reads on the
+  // shelf, and ``name`` is only the key their own shelf is filed under. Sending an empty string
+  // was how an English pill ended up inside a Swahili shop.
+  nameSw: string;
   fields?: CatalogField[];
 }): Promise<CatalogWord> {
   const body = await getApiClient().post<unknown>(CATEGORIES_PATH, {
     section: input.section,
     name: input.name,
-    nameSw: input.nameSw ?? "",
+    nameSw: input.nameSw,
     ...(input.fields ? { fields: input.fields.map(fieldBody) } : {}),
   });
   return fromApiWord(body);
