@@ -39,6 +39,8 @@ import { CatalogWordForm } from "@/components/admin/CatalogWordForm";
 import CatalogDeskTree, { sectionNodeId, wordNodeId, wordNameOf } from "@/components/admin/CatalogDeskTree";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import CatalogEarningsCard from "@/components/admin/CatalogEarningsCard";
+import { CatalogAskDesk } from "@/components/admin/CatalogAskDesk";
+import { CatalogCoveragePanel } from "@/components/admin/CatalogCoveragePanel";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { useAppSelector } from "@/store/hooks";
 import { cn, toSafeDate } from "@/lib/utils";
@@ -55,7 +57,7 @@ import {
   fetchCatalogEdits,
   fetchCatalogRow,
   fetchCatalogRows,
-  fetchCatalogSections,
+  fetchCatalogCoverage,
   fetchCatalogWords,
   publishCatalogRow,
   rejectCatalogRow,
@@ -73,6 +75,7 @@ import {
   type CatalogRow,
   type CatalogRowDraft,
   type CatalogSectionStat,
+  type CatalogUnfiledRows,
   type CatalogWord,
 } from "@/lib/api/domains/catalogCurator";
 import { uploadImageOnApi } from "@/lib/api/domains/uploads";
@@ -130,6 +133,7 @@ export default function AdminCatalog() {
   const isLead = Boolean(me?.isCatalogLead || me?.isStaff);
 
   const [sections, setSections] = useState<CatalogSectionStat[]>([]);
+  const [unfiled, setUnfiled] = useState<CatalogUnfiledRows>({ rows: 0, live: 0, keys: [] });
   const [sectionKey, setSectionKey] = useState("");
   // Word lists are cached per vertical, keyed the way the tree opens them: a curator who walks
   // back to a section they looked at ten minutes ago should see it instantly.
@@ -220,10 +224,12 @@ export default function AdminCatalog() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchCatalogSections()
-      .then((list) => {
+    fetchCatalogCoverage()
+      .then((answer) => {
         if (cancelled) return;
+        const list = answer.sections;
         setSections(list);
+        setUnfiled(answer.unfiled);
         setSectionKey((current) => current || list.find((s) => s.canWrite)?.key || list[0]?.key || "");
       })
       .catch((error) => !cancelled && setLoadError(error instanceof Error ? error.message : String(error)))
@@ -324,13 +330,15 @@ export default function AdminCatalog() {
     setRows((prev) => prev.filter((item) => item.id !== id));
   }
 
-  /**
-   * Rows and section counts always move together: a published row leaves the
-   * pending badge behind, so refreshing one without the other shows a stale rail.
-   */
+  /** Rows and section counts always move together: a published row leaves the
+   * pending badge behind, so refreshing one without the other shows a stale rail. */
+  const refreshCoverage = useCallback(() => fetchCatalogCoverage()
+    .then((answer) => { setSections(answer.sections); setUnfiled(answer.unfiled); })
+    .catch(() => undefined), []);
+
   function reload() {
     loadRows();
-    fetchCatalogSections().then(setSections).catch(() => undefined);
+    refreshCoverage();
     // Filing and publishing move the numbers on the tree's branches, so they are re-read with
     // the table rather than left to drift until the typist walks back to another vertical.
     delete wordsCache.current[sectionKey];
@@ -521,6 +529,19 @@ export default function AdminCatalog() {
       toast.error(t("admin.catalogClashRowGone"));
     } finally {
       setClashOpening(null);
+    }
+  }
+
+  /**
+   * An ask names a catalogue row, and the size that answers it is filed on that row. Reaching it from
+   * the queue rather than from the tree is the difference between answering a shop and filing a
+   * duplicate: the lead who has to go hunt the row down may not, and the ask stays open.
+   */
+  async function openAskRow(rowId: string, trigger: HTMLElement | null) {
+    try {
+      openEdit(await fetchCatalogRow(rowId), trigger);
+    } catch {
+      toast.error(t("admin.catalogClashRowGone"));
     }
   }
 
@@ -772,6 +793,16 @@ export default function AdminCatalog() {
       )}
 
       <CatalogEarningsCard version={tallyVersion} />
+
+      {/* The queue of what shops are carrying that this catalogue never filed, then the figures that
+          say which vertical needs the filing. Both sit above the tree deliberately: they decide where
+          the curator's next row goes, so they are read before the table rather than after it. */}
+      <CatalogAskDesk isLead={isLead} onOpenRow={openAskRow} onDecided={refreshCoverage} />
+      <CatalogCoveragePanel
+        sections={sections}
+        unfiled={unfiled}
+        onPick={(key) => { setSectionKey(key); setWordFilter(""); }}
+      />
 
       {hasWork && (
       <div className="grid gap-3 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
@@ -1510,6 +1541,15 @@ function RowWithAudit(props: {
                           {" · "}
                           {entry.after.kind === "colour" ? t("catalog.variantColours") : t("catalog.variantSizes")}{" "}
                           {String(entry.after.value || "")}
+                          {/* A question somebody answered must not read as one still waiting, in the one
+                              place a typist looks when they wonder whether anyone heard. */}
+                          {" · "}
+                          {entry.status === "answered"
+                            ? `${t("admin.asksAnsweredTag")} ${formatDate(entry.resolvedAt)}`
+                            : entry.status === "refused"
+                              ? `${t("admin.asksRefusedTag")} ${formatDate(entry.resolvedAt)}`
+                              : t("admin.asksStillOpen")}
+                          {entry.resolutionNote && ` · ${entry.resolutionNote}`}
                         </p>
                       )}
                     </li>
