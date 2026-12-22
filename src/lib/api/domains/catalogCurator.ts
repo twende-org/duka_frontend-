@@ -13,6 +13,8 @@
  *   DELETE /api/v1/catalog/master-products/{id}/             (switches the row off)
  *   POST   /api/v1/catalog/master-products/{id}/publish|reject|restore/
  *   GET    /api/v1/catalog/edits/?days&user&row             (lead)
+ *   GET    /api/v1/catalog/asks/?status&row                 (lead)
+ *   POST   /api/v1/catalog/asks/resolve/                    (lead, of that vertical)
  *   GET    /api/v1/catalog/credits/?days&user&status        (platform admin)
  *   GET    /api/v1/catalog/credits/mine/                    (the typist themself)
  *   POST   /api/v1/catalog/credits/pay/                     (platform admin)
@@ -41,6 +43,7 @@ const DRAFTS_PATH = "/api/v1/catalog/ai-draft/";
 const ROWS_PATH = "/api/v1/catalog/master-products/";
 const CLASH_PATH = "/api/v1/catalog/master-products/clash/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
+const ASKS_PATH = "/api/v1/catalog/asks/";
 const CREDITS_PATH = "/api/v1/catalog/credits/";
 
 /** The backend's own page size for this table; the catalogue passes 200 rows. */
@@ -59,6 +62,32 @@ export interface CatalogSectionStat {
   live: number;
   pending: number;
   canWrite: boolean;
+  /** The scoreboard: how much of this vertical is filed, and how much of it anybody uses. */
+  rows: number;
+  /** Rows at least one shop has tapped onto a shelf. */
+  tapped: number;
+  shops: number;
+  /** Rows carrying a code a till can read. */
+  coded: number;
+  /** Rows that offer sizes or colours at all. */
+  sized: number;
+  wordsFiled: number;
+  wordsUnused: number;
+  /** Sizes to file, not shouts: this is the length of the queue behind the vertical. */
+  asksOpen: number;
+}
+
+/** Rows no filed vertical can hold — the remainder a per-vertical table cannot show. */
+export interface CatalogUnfiledRows {
+  rows: number;
+  live: number;
+  /** The lane texts nothing answers to. */
+  keys: string[];
+}
+
+export interface CatalogCoverage {
+  sections: CatalogSectionStat[];
+  unfiled: CatalogUnfiledRows;
 }
 
 /** The answer shapes the server recognises; anything else reads as plain text. */
@@ -231,6 +260,11 @@ export interface CatalogEditEntry {
   sectionKey: string;
   before: Record<string, unknown>;
   after: Record<string, unknown>;
+  /** Only a shop's ask has one: open, answered, refused, or blank for a curator's own edit. */
+  status?: string;
+  resolvedBy: string;
+  resolvedAt?: string;
+  resolutionNote: string;
 }
 
 function reviewOf(value: unknown): CatalogReview {
@@ -274,9 +308,17 @@ function fromApiSection(raw: unknown): CatalogSectionStat {
     key: stringOr(row.key),
     name: stringOr(row.name),
     nameSw: stringOr(row.nameSw, stringOr(row.name)),
-    live: typeof row.live === "number" ? row.live : 0,
-    pending: typeof row.pending === "number" ? row.pending : 0,
+    live: numOf(row.live),
+    pending: numOf(row.pending),
     canWrite: booleanOr(row.canWrite),
+    rows: numOf(row.rows),
+    tapped: numOf(row.tapped),
+    shops: numOf(row.shops),
+    coded: numOf(row.coded),
+    sized: numOf(row.sized),
+    wordsFiled: numOf(row.wordsFiled),
+    wordsUnused: numOf(row.wordsUnused),
+    asksOpen: numOf(row.asksOpen),
   };
 }
 
@@ -389,12 +431,33 @@ function fromApiEdit(raw: unknown): CatalogEditEntry {
     sectionKey: stringOr(row.sectionKey),
     before: isRecord(row.before) ? row.before : {},
     after: isRecord(row.after) ? row.after : {},
+    // A curator's edit row genuinely has no state, so an absent one stays absent rather than
+    // being read as "open" — which would put typing into the queue of questions to answer.
+    status: optionalString(row.status),
+    resolvedBy: stringOr(row.resolvedBy),
+    resolvedAt: optionalString(row.resolvedAt),
+    resolutionNote: stringOr(row.resolutionNote),
   };
 }
 
-export async function fetchCatalogSections(): Promise<CatalogSectionStat[]> {
-  const body = await getApiClient().get<{ sections?: unknown[] }>(SECTIONS_PATH);
-  return (body?.sections ?? []).map(fromApiSection);
+/**
+ * The desk's scoreboard: one line per vertical the account can read, plus the rows that fit none.
+ *
+ * `unfiled` travels with the sections rather than as its own call because the server counts it in the
+ * same pass, and a panel that asked twice could render a tree and a remainder that disagree — which is
+ * the one thing a curator has no way to notice.
+ */
+export async function fetchCatalogCoverage(): Promise<CatalogCoverage> {
+  const body = await getApiClient().get<{ sections?: unknown[]; unfiled?: unknown }>(SECTIONS_PATH);
+  const stray = isRecord(body?.unfiled) ? body.unfiled : {};
+  return {
+    sections: (body?.sections ?? []).map(fromApiSection),
+    unfiled: {
+      rows: numOf(stray.rows),
+      live: numOf(stray.live),
+      keys: (Array.isArray(stray.keys) ? stray.keys : []).map((key) => stringOr(key)).filter(Boolean),
+    },
+  };
 }
 
 export async function fetchCatalogWords(section: string): Promise<CatalogWord[]> {
@@ -612,6 +675,124 @@ export async function fetchCatalogEdits(query: { days?: number; user?: string; r
     query: { days: query.days ?? 7, user: query.user, row: query.row },
   });
   return (body?.edits ?? []).map(fromApiEdit);
+}
+
+/**
+ * A shop's question about a size or colour the catalogue never filed.
+ *
+ * One line here is one thing to file, not one shout: four shops carrying the same unfiled 20L are
+ * 20L added once. `shops`/`shopNames` are how a lead sees four trades wanting it rather than one rep
+ * asking twice, and `askIds` is what the resolve call sends back — the desk never picks which of the
+ * merged requests to close, because closing one and leaving its twin open would tell half the shops
+ * that nothing happened.
+ *
+ * `value` is the shop's own spelling, kept as typed. It is the evidence the next filing decision is
+ * made from, and the reason a line can read "lita 60" while the size gets filed as 60L.
+ */
+export type CatalogAskStatus = "open" | "answered" | "refused";
+export type CatalogAskDecision = Exclude<CatalogAskStatus, "open">;
+export type CatalogVariantKind = "size" | "colour";
+
+export interface CatalogAsk {
+  rowId: string;
+  rowName: string;
+  sectionKey: string;
+  kind: CatalogVariantKind;
+  value: string;
+  shops: number;
+  shopNames: string[];
+  askIds: string[];
+  askedAt?: string;
+  status: CatalogAskStatus;
+  resolvedBy: string;
+  resolvedAt?: string;
+  note: string;
+}
+
+/** What a decision came back as: the asks this call closed, and the ids somebody else got to first. */
+export interface CatalogAskResolution {
+  decision: CatalogAskDecision | "";
+  /** Carries the answer as the server wrote it, so the desk shows the lead's words and not a guess. */
+  resolved: {
+    kind: CatalogVariantKind;
+    value: string;
+    state: CatalogAskStatus;
+    note: string;
+    resolvedBy: string;
+    resolvedAt?: string;
+  }[];
+  skipped: string[];
+}
+
+function askStatusOf(value: unknown): CatalogAskStatus {
+  const status = stringOr(value, "open");
+  return status === "answered" || status === "refused" ? status : "open";
+}
+
+function fromApiAsk(raw: unknown): CatalogAsk {
+  const row = isRecord(raw) ? raw : {};
+  return {
+    rowId: stringOr(row.rowId),
+    rowName: stringOr(row.rowName),
+    sectionKey: stringOr(row.sectionKey),
+    kind: stringOr(row.kind) === "colour" ? "colour" : "size",
+    value: stringOr(row.value),
+    shops: numOf(row.shops, 1),
+    shopNames: (Array.isArray(row.shopNames) ? row.shopNames : [])
+      .map((name) => stringOr(name)).filter(Boolean),
+    askIds: (Array.isArray(row.askIds) ? row.askIds : []).map((id) => stringOr(id)).filter(Boolean),
+    askedAt: optionalString(row.askedAt),
+    status: askStatusOf(row.status),
+    resolvedBy: stringOr(row.resolvedBy),
+    resolvedAt: optionalString(row.resolvedAt),
+    note: stringOr(row.note),
+  };
+}
+
+/** Lead only: the queue of things shops are carrying that the catalogue has never offered. */
+export async function fetchCatalogAsks(
+  query: { status?: CatalogAskStatus | "all" | ""; row?: string } = {},
+): Promise<CatalogAsk[]> {
+  const body = await getApiClient().get<{ asks?: unknown[] }>(ASKS_PATH, {
+    query: { status: query.status || undefined, row: query.row || undefined },
+  });
+  return (body?.asks ?? []).map(fromApiAsk);
+}
+
+/**
+ * Answer or refuse one desk line.
+ *
+ * Three refusals live behind this door, and each arrives as a sentence meant for a person: a line
+ * marked answered while the catalogue still has no such size, a refusal with no reason, and a lead
+ * who does not lead that vertical. None is rewritten here — the server's own words are what explain
+ * the rule, and paraphrasing them is how a screen ends up describing a door it does not own.
+ */
+export async function resolveCatalogAsks(input: {
+  askIds: string[];
+  decision: CatalogAskDecision;
+  note?: string;
+}): Promise<CatalogAskResolution> {
+  const body = await getApiClient().post<Record<string, unknown>>(`${ASKS_PATH}resolve/`, {
+    askIds: input.askIds,
+    decision: input.decision,
+    note: (input.note ?? "").trim(),
+  });
+  const resolved = Array.isArray(body?.resolved) ? body.resolved : [];
+  return {
+    decision: body?.decision === "answered" || body?.decision === "refused" ? body.decision : "",
+    resolved: resolved.map((raw) => {
+      const reply = isRecord(raw) ? raw : {};
+      return {
+        kind: stringOr(reply.kind) === "colour" ? "colour" as const : "size" as const,
+        value: stringOr(reply.value),
+        state: askStatusOf(reply.state),
+        note: stringOr(reply.note),
+        resolvedBy: stringOr(reply.resolvedBy),
+        resolvedAt: optionalString(reply.resolvedAt),
+      };
+    }),
+    skipped: (Array.isArray(body?.skipped) ? body.skipped : []).map((id) => stringOr(id)),
+  };
 }
 
 /**

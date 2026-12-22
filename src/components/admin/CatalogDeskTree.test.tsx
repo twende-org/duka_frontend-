@@ -12,7 +12,9 @@ const t = ((key: string) => key) as never;
 
 function section(key: string, extra: Partial<CatalogSectionStat> = {}): CatalogSectionStat {
   return { key, name: key === "food" ? "Food" : "Phones", nameSw: key === "food" ? "Chakula" : "Simu",
-    live: 120, pending: 4, canWrite: true, ...extra };
+    live: 120, pending: 4, canWrite: true,
+    rows: 130, tapped: 9, shops: 3, coded: 40, sized: 2,
+    wordsFiled: 6, wordsUnused: 1, asksOpen: 0, ...extra };
 }
 
 function word(id: string, name: string, nameSw: string, extra: Partial<CatalogWord> = {}): CatalogWord {

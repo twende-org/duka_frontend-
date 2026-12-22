@@ -40,13 +40,16 @@ const {
   addCatalogWord,
   createCatalogRow,
   draftCatalogRows,
+  fetchCatalogAsks,
   fetchCatalogClash,
+  fetchCatalogCoverage,
   fetchCatalogRows,
   fetchCatalogWords,
   fetchMyPayoutTally,
   fetchPayoutBoard,
   fromApiCatalogRow,
   photoDraftToRowInput,
+  resolveCatalogAsks,
   retireCatalogRow,
   updateCatalogWord,
 } = await import("./catalogCurator");
@@ -531,5 +534,105 @@ describe("payouts at two rates", () => {
     expect(body).toEqual({ name: "Sunco 5L", brand: "Sunco", category: "w-oil", viaAi: true });
     expect(body).not.toHaveProperty("amount");
     expect(body).not.toHaveProperty("filedViaAi");
+  });
+});
+
+describe("the answer desk", () => {
+  beforeEach(() => {
+    probe.requests.length = 0;
+    probe.respond = { status: 200, body: { asks: [], sections: [] } };
+  });
+
+  it("reads the scoreboard figures the server counted, and the rows that fit no vertical", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        sections: [{
+          key: "food", name: "Food", nameSw: "Chakula", live: 20, pending: 3, canWrite: true,
+          rows: 27, tapped: 9, shops: 4, coded: 12, sized: 2,
+          wordsFiled: 6, wordsUnused: 1, asksOpen: 3,
+        }],
+        unfiled: { rows: 2, live: 1, keys: ["marine", ""] },
+      },
+    };
+    const coverage = await fetchCatalogCoverage();
+    expect(coverage.sections[0]).toMatchObject({
+      rows: 27, tapped: 9, shops: 4, coded: 12, sized: 2,
+      wordsFiled: 6, wordsUnused: 1, asksOpen: 3,
+    });
+    // A blank lane name is not a lane: the desk prints the list as words.
+    expect(coverage.unfiled).toEqual({ rows: 2, live: 1, keys: ["marine"] });
+  });
+
+  it("reads a figure the server never sent as zero, not as an empty cell", async () => {
+    probe.respond = { status: 200, body: { sections: [{ key: "food", name: "Food" }] } };
+    const [section] = (await fetchCatalogCoverage()).sections;
+    expect([section.rows, section.tapped, section.asksOpen]).toEqual([0, 0, 0]);
+    expect((await fetchCatalogCoverage()).unfiled).toEqual({ rows: 0, live: 0, keys: [] });
+  });
+
+  it("asks the queue with the filter names the door reads", async () => {
+    probe.respond = { status: 200, body: { asks: [] } };
+    await fetchCatalogAsks({ status: "refused", row: "row-1" });
+    const url = new URL(probe.requests[0].url);
+    expect(url.pathname).toBe("/api/v1/catalog/asks/");
+    expect(url.searchParams.get("status")).toBe("refused");
+    expect(url.searchParams.get("row")).toBe("row-1");
+  });
+
+  it("sends no filter at all when the desk wants the open queue", async () => {
+    // The door's own default is `open`, and `?status=` (blank) is a 400: an empty string sent as
+    // "no preference" would make the desk the one screen that cannot load.
+    await fetchCatalogAsks({ status: "" });
+    expect(new URL(probe.requests[0].url).search).toBe("");
+  });
+
+  it("keeps a shop's own spelling and every ask folded under one line", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        asks: [{
+          rowId: "r-1", rowName: "Ndoo", sectionKey: "food", kind: "size", value: " lita 60 ",
+          shops: 3, shopNames: ["Duka la Ndoo", "Duka la Pili"], askIds: ["a-1", "a-2", "a-3"],
+          askedAt: "2026-12-01T10:00:00Z", status: "open",
+        }],
+      },
+    };
+    const [ask] = await fetchCatalogAsks();
+    // The value arrives verbatim because how merchants named a thing is the evidence a filing is
+    // made from; the desk folds nothing on its own.
+    expect(ask.value).toBe(" lita 60 ");
+    expect(ask.askIds).toEqual(["a-1", "a-2", "a-3"]);
+    expect(ask.shops).toBe(3);
+    expect(ask.status).toBe("open");
+  });
+
+  it("treats a line with no state as one still waiting", async () => {
+    probe.respond = { status: 200, body: { asks: [{ rowId: "r-1", value: "20L" }] } };
+    const [ask] = await fetchCatalogAsks();
+    expect([ask.status, ask.kind, ask.shops, ask.note]).toEqual(["open", "size", 1, ""]);
+    // A merged shout that named no shop is still one shop asking, not a line reading "0 shops".
+    expect(ask.shopNames).toEqual([]);
+  });
+
+  it("sends the desk line, not the row, when a lead decides", async () => {
+    probe.respond = { status: 200, body: { resolved: [{ kind: "size", value: "60L", state: "refused" }], skipped: [], decision: "refused" } };
+    const answer = await resolveCatalogAsks({ askIds: ["a-1", "a-2"], decision: "refused", note:  " one bucket is enough " });
+    expect(JSON.parse(probe.requests[0].body!)).toEqual({
+      askIds: ["a-1", "a-2"], decision: "refused", note: "one bucket is enough",
+    });
+    expect(answer.resolved[0].state).toBe("refused");
+    expect(answer.skipped).toEqual([]);
+  });
+
+  it("reports the ids somebody else got to first", async () => {
+    probe.respond = {
+      status: 200,
+      body: { resolved: [], skipped: ["a-9"], decision: "answered" },
+    };
+    const answer = await resolveCatalogAsks({ askIds: ["a-9"], decision: "answered" });
+    // An empty `resolved` with a skipped id is how a second lead's answer is noticed; a desk that
+    // read it as success would tell the queue the line closed while it is still open.
+    expect(answer).toEqual({ decision: "answered", resolved: [], skipped: ["a-9"] });
   });
 });
