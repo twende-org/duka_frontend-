@@ -457,8 +457,17 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
                 + ` · ${t("catalog.restockedCount").replace("{restocked}", String(summary.restocked))}`
               : t("catalog.added").replace("{n}", String(products.length)));
             if (summary.requested.length) {
-              toast.info(t("catalog.variantReported")
-                .replace("{values}", summary.requested.map((ask) => ask.value).join(", ")));
+              const waiting = summary.requested.filter((ask) => ask.state === "open");
+              const decided = summary.requested.filter((ask) => ask.state !== "open");
+              if (waiting.length) {
+                toast.info(t("catalog.variantReported")
+                  .replace("{values}", waiting.map((ask) => ask.value).join(", ")));
+              }
+              // The answer travels back to the person standing at the shelf, in the lead's own words:
+              // a rep told only "no" restocks the same size forever and never learns why.
+              decided.forEach((ask) => toast.warning(
+                `${t(ask.state === "refused" ? "catalog.variantRefused" : "catalog.variantAnswered")
+                  .replace("{value}", ask.value)}${ask.note ? ` · ${ask.note}` : ""}`));
             }
             return { ok: true, count: products.length };
           } catch (error: unknown) {

@@ -294,8 +294,20 @@ export interface TapToAddLine {
 export interface TapToAddSummary {
   added: number;
   restocked: number;
-  /** Sizes this shop stocks that the catalogue has never filed: the ask that went to a lead. */
-  requested: { product: string; kind: string; value: string }[];
+  /**
+   * Sizes this shop stocks that the catalogue has never filed. `state` is what the rep is owed:
+   * "open" means a lead has been told and nobody has decided, and a decided one carries the lead's
+   * own `note` — the reason the platform will not file that size. A tap that stays silent reads as
+   * "nobody has got to it yet", which is how the same shop asks again next month.
+   */
+  requested: {
+    product: string;
+    kind: string;
+    value: string;
+    state: "open" | "answered" | "refused";
+    note: string;
+    resolvedBy: string;
+  }[];
 }
 
 /** Keys are dropped when untouched, so a restock tap never zeroes a margin. */
@@ -346,6 +358,10 @@ export async function tapToAddProducts(input: {
           product: stringOr(ask.product),
           kind: stringOr(ask.kind, "size"),
           value: stringOr(ask.value),
+          // Anything that is not a decision the lead recorded reads as the question still waiting.
+          state: ask.state === "answered" || ask.state === "refused" ? ask.state : "open",
+          note: stringOr(ask.note),
+          resolvedBy: stringOr(ask.resolvedBy),
         };
       }),
     },
