@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
-  useCatalogFacets, useCatalogLaneFacets, useMasterCatalog, useTapToAdd,
+  useCatalogFacets, useCatalogLaneFacets, useCatalogMyAsks, useMasterCatalog, useTapToAdd,
 } from "@/hooks/useMasterCatalog";
 import type { MasterCatalogProduct } from "@/types";
 import { useI18n } from "@/lib/i18n";
@@ -78,6 +78,13 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
   const lanes = facets.data?.lanes ?? [];
   const laneReads = useCatalogLaneFacets(shopId);
   const tapToAdd = useTapToAdd(shopId);
+  const myAsks = useCatalogMyAsks(open && Boolean(shopId));
+  // The door answers about every shop this rep belongs to, so the picker keeps only the one it is
+  // stocking: a refusal aimed at a rival duka is not news to this shelf.
+  const shopAsks = useMemo(
+    () => (myAsks.data ?? []).filter((ask) => ask.shopIds.includes(shopId ?? "")),
+    [myAsks.data, shopId]
+  );
 
   const catalogRows = useMemo(
     () => (data ? data.pages.flatMap((page) => page.products) : []),
@@ -483,6 +490,7 @@ export default function TapToAddCatalogDialog({ shopId, branchId, open, onOpenCh
         <CatalogVariantSheet
           row={choosing}
           staged={stagedVariants[choosing.id] ?? []}
+          asks={shopAsks.filter((ask) => ask.rowId === choosing.id)}
           onClose={() => setChoosing(null)}
           onStage={(size, colour) => stageVariant(choosing, size, colour)}
         />

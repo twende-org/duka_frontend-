@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Check, Plus, X } from "lucide-react";
+import { Ban, Check, Clock, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { useI18n } from "@/lib/i18n";
+import type { CatalogAsk } from "@/lib/api/domains/catalogCurator";
 import { cn } from "@/lib/utils";
 import type { CatalogVariant, MasterCatalogProduct } from "@/types";
 
@@ -21,6 +22,12 @@ interface Props {
   row: MasterCatalogProduct;
   /** Lines this rep already put on the list for this row, so the same tap can undo them. */
   staged: StagedVariant[];
+  /**
+   * What this shop asked the catalogue about this row, in every state. A chip carrying a refusal is
+   * marked where it stands, because the rep who asked weeks ago is the one person a toast cannot
+   * reach: they have already left the sheet, and will be back next week to tap the same size again.
+   */
+  asks?: CatalogAsk[];
   onClose: () => void;
   onStage: (size: string, colour: string) => void;
 }
@@ -33,7 +40,7 @@ interface Props {
  * shelf will carry, and `[ + ]` for a size the catalogue has never heard of, which reaches the
  * shop's own shelf straight away and reaches a lead as an ask.
  */
-export default function CatalogVariantSheet({ row, staged, onClose, onStage }: Props) {
+export default function CatalogVariantSheet({ row, staged, asks = [], onClose, onStage }: Props) {
   const { t } = useI18n();
   const [size, setSize] = useState("");
   const [colour, setColour] = useState("");
@@ -48,6 +55,19 @@ export default function CatalogVariantSheet({ row, staged, onClose, onStage }: P
 
   const carries = (list: string[], value: string) =>
     list.some((held) => held.toLowerCase() === value.toLowerCase());
+
+  /**
+   * The ask behind one chip, matched on every spelling the rep typed for it. An answered line is not
+   * marked: the size is filed now, so the chip is a normal one and its own tap restocks it.
+   */
+  const askFor = (kind: "size" | "colour", value: string) => (value
+    ? asks.find((ask) => ask.kind === kind && ask.status !== "answered"
+      && [ask.value, ...ask.spellings].some((held) => held.toLowerCase() === value.toLowerCase()))
+    : undefined);
+
+  const askWords = (ask: CatalogAsk, value: string) =>
+    `${t(ask.status === "refused" ? "catalog.askRefused" : "catalog.askWaiting")
+      .replace("{value}", value)}${ask.note ? ` · ${ask.note}` : ""}`;
 
   const groups = [
     row.sizes.length > 0 && {
@@ -100,6 +120,13 @@ export default function CatalogVariantSheet({ row, staged, onClose, onStage }: P
     || (colour && carries(row.addedColours, colour)));
   const isStaged = staged.some((line) => line.size === size && line.colour === colour);
 
+  // One sentence at a time: a rep holding both a declined size and an unanswered colour needs to know
+  // which of the two the words are about, and the size is what a refusal is normally filed against.
+  const sizeAsk = askFor("size", size);
+  const colourAsk = askFor("colour", colour);
+  const chosenAsk = sizeAsk ?? colourAsk;
+  const chosenAskValue = sizeAsk ? size : colour;
+
   const commitDraft = (group: (typeof groups)[number]) => {
     const value = draft.trim().slice(0, VALUE_MAX);
     if (!value) return;
@@ -132,11 +159,13 @@ export default function CatalogVariantSheet({ row, staged, onClose, onStage }: P
                   const active = group.chosen === value;
                   const held = carries(group.carried, value);
                   const picked = isPicked(group.kind, value);
+                  const ask = askFor(group.kind, value);
                   return (
                     <button
                       key={value}
                       type="button"
                       aria-pressed={active}
+                      aria-label={ask ? `${value} · ${askWords(ask, value)}` : undefined}
                       onClick={() => group.setChosen(active ? "" : value)}
                       className={cn(
                         "flex h-11 items-center gap-1.5 rounded-xl border-2 px-3 text-sm font-bold transition-colors",
@@ -147,6 +176,13 @@ export default function CatalogVariantSheet({ row, staged, onClose, onStage }: P
                             : "border-border/60 bg-card text-foreground hover:border-primary/50",
                       )}
                     >
+                      {ask?.status === "refused" && (
+                        <Ban className={cn("h-3.5 w-3.5 shrink-0",
+                          !active && "text-rose-600 dark:text-rose-400")} aria-hidden />
+                      )}
+                      {ask?.status === "open" && (
+                        <Clock className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden />
+                      )}
                       {picked && !active && (
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
                       )}
@@ -211,6 +247,13 @@ export default function CatalogVariantSheet({ row, staged, onClose, onStage }: P
             {unlisted && (
               <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
                 {t("catalog.variantShopOnly")}
+              </p>
+            )}
+            {chosenAsk && (
+              <p className={cn("mt-1 text-xs font-semibold",
+                chosenAsk.status === "refused"
+                  ? "text-rose-600 dark:text-rose-400" : "text-amber-700 dark:text-amber-400")}>
+                {askWords(chosenAsk, chosenAskValue)}
               </p>
             )}
           </div>

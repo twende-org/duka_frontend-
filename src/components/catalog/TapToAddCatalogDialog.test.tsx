@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   filters: [] as Record<string, unknown>[],
   laneReads: {} as Record<string, unknown>,
   laneLoad: [] as string[],
+  /** What the shop's own door said back: answers about every duka this rep belongs to. */
+  myAsks: [] as Record<string, unknown>[],
 }));
 
 vi.mock("@/hooks/useMasterCatalog", () => ({
@@ -51,6 +53,7 @@ vi.mock("@/hooks/useMasterCatalog", () => ({
       summary: { added: 0, restocked: 0, requested: [] },
     }),
   }),
+  useCatalogMyAsks: () => ({ data: state.myAsks }),
 }));
 
 const emptyKilimo = {
@@ -83,6 +86,7 @@ beforeEach(() => {
   state.filters = [];
   state.laneReads = {};
   state.laneLoad = [];
+  state.myAsks = [];
 });
 
 describe("TapToAddCatalogDialog", () => {
@@ -271,6 +275,37 @@ describe("TapToAddCatalogDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "catalog.variantAdd" }));
     expect(screen.getByText("Ndoo 60L")).toBeInTheDocument();
     expect(screen.getByText("catalog.variantShopOnly")).toBeInTheDocument();
+  });
+
+  /** A refused ask as the shop's own door serves it: this rep's duka, this row, this size. */
+  const refused = {
+    rowId: "m9", kind: "size", value: "60L", spellings: ["60L"], shopIds: ["shop-1"],
+    status: "refused", note: "Tunaujaza 20L tu.",
+  };
+
+  it("carries the lead's answer to the shelf that asked, without another tap", () => {
+    state.rows = [{ ...ndoo, addedSizes: ["60L"] }];
+    state.myAsks = [refused];
+    state.facets = { ...emptyKilimo, rows: 1 };
+    render(dialog());
+    fireEvent.click(screen.getByRole("button", { name: /^Ndoo/ }));
+    // Before this, the answer only reached a rep who happened to tap 60L again and read a toast.
+    expect(screen.getByRole("button", { name: /^60L/ }).getAttribute("aria-label"))
+      .toContain("catalog.askRefused");
+  });
+
+  it("says nothing here about another duka's refusal or another row's", () => {
+    state.rows = [{ ...ndoo, addedSizes: ["60L"] }];
+    // One rep can belong to two shops, and the door answers for both; a picker that showed the rival's
+    // news would tell this shelf it was declined when the other duka was the one refused.
+    state.myAsks = [
+      { ...refused, shopIds: ["shop-2"] },
+      { ...refused, rowId: "m-other" },
+    ];
+    state.facets = { ...emptyKilimo, rows: 1 };
+    render(dialog());
+    fireEvent.click(screen.getByRole("button", { name: /^Ndoo/ }));
+    expect(screen.getByRole("button", { name: "60L" }).getAttribute("aria-label")).toBeNull();
   });
 
   it("re-offers a size this shop added itself, so it can be restocked", () => {

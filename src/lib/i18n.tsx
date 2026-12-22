@@ -842,6 +842,10 @@ const translations = {
   // stocking it and never learns the platform will not file it.
   "catalog.variantRefused": { sw: "Katalogu imekataa: {value}", en: "The catalogue declined: {value}" },
   "catalog.variantAnswered": { sw: "Katalogu ina {value} sasa", en: "The catalogue now offers {value}" },
+  // The same two answers, read at the chip rather than after the tap: a rep who asked last month and
+  // is back to restock has to be told before they file the same question a second time.
+  "catalog.askRefused": { sw: "Katalogu imekataa {value}", en: "The catalogue declined {value}" },
+  "catalog.askWaiting": { sw: "Umeuliza {value}, kiongozi hajajibu", en: "You asked for {value}, and a lead has not answered" },
   "catalog.cat.smartphones": { sw: "Simu Janja", en: "Smartphones" },
   "catalog.cat.featurePhones": { sw: "Simu za Kawaida", en: "Feature Phones" },
   "catalog.cat.tablets": { sw: "Tableti", en: "Tablets" },
