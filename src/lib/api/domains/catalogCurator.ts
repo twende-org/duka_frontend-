@@ -699,7 +699,11 @@ export interface CatalogAsk {
   sectionKey: string;
   kind: CatalogVariantKind;
   value: string;
+  /** Every spelling the shops typed that folded onto this line, so a chip can be found by its own text. */
+  spellings: string[];
   shops: number;
+  /** Which shops asked, so the shop's own screen can hide the lines that belong to a rival trade. */
+  shopIds: string[];
   shopNames: string[];
   askIds: string[];
   askedAt?: string;
@@ -737,7 +741,13 @@ function fromApiAsk(raw: unknown): CatalogAsk {
     sectionKey: stringOr(row.sectionKey),
     kind: stringOr(row.kind) === "colour" ? "colour" : "size",
     value: stringOr(row.value),
+    // A served line always carries its spellings; one typed by hand in a test or an older reply falls
+    // back to the single value rather than reading as a size nobody spelled.
+    spellings: (Array.isArray(row.spellings) ? row.spellings : [row.value])
+      .map((spelling) => stringOr(spelling)).filter(Boolean),
     shops: numOf(row.shops, 1),
+    shopIds: (Array.isArray(row.shopIds) ? row.shopIds : [])
+      .map((id) => stringOr(id)).filter(Boolean),
     shopNames: (Array.isArray(row.shopNames) ? row.shopNames : [])
       .map((name) => stringOr(name)).filter(Boolean),
     askIds: (Array.isArray(row.askIds) ? row.askIds : []).map((id) => stringOr(id)).filter(Boolean),
@@ -756,6 +766,16 @@ export async function fetchCatalogAsks(
   const body = await getApiClient().get<{ asks?: unknown[] }>(ASKS_PATH, {
     query: { status: query.status || undefined, row: query.row || undefined },
   });
+  return (body?.asks ?? []).map(fromApiAsk);
+}
+
+/**
+ * What this shop asked the catalogue, in every state, read through the same grouping the lead's desk
+ * uses. The merchant's own door takes no shop argument — the server answers about the shops whoever is
+ * asking belongs to — so a caller holding several filters the lines by `shopIds` itself.
+ */
+export async function fetchMyCatalogAsks(): Promise<CatalogAsk[]> {
+  const body = await getApiClient().get<{ asks?: unknown[] }>(`${ASKS_PATH}mine/`);
   return (body?.asks ?? []).map(fromApiAsk);
 }
 

@@ -45,6 +45,7 @@ const {
   fetchCatalogCoverage,
   fetchCatalogRows,
   fetchCatalogWords,
+  fetchMyCatalogAsks,
   fetchMyPayoutTally,
   fetchPayoutBoard,
   fromApiCatalogRow,
@@ -634,5 +635,39 @@ describe("the answer desk", () => {
     // An empty `resolved` with a skipped id is how a second lead's answer is noticed; a desk that
     // read it as success would tell the queue the line closed while it is still open.
     expect(answer).toEqual({ decision: "answered", resolved: [], skipped: ["a-9"] });
+  });
+
+  it("asks the shop's own door for nothing but itself", async () => {
+    // No shop parameter exists to forge: the server answers about the shops whoever is signed in
+    // belongs to, so a caller that could name another duka could read its refusals.
+    probe.respond = { status: 200, body: { asks: [] } };
+    await fetchMyCatalogAsks();
+    const url = new URL(probe.requests[0].url);
+    expect(url.pathname).toBe("/api/v1/catalog/asks/mine/");
+    expect(url.search).toBe("");
+  });
+
+  it("carries the spellings and shop ids a shelf needs to find its own line", async () => {
+    probe.respond = {
+      status: 200,
+      body: {
+        asks: [{
+          rowId: "r-1", value: "60L", spellings: ["60L", "lita 60"], shopIds: ["s-1", "s-2"],
+          status: "refused", note: "Tunaujaza 20L tu.", resolvedAt: "2026-12-02T10:00:00Z",
+        }],
+      },
+    };
+    const [ask] = await fetchMyCatalogAsks();
+    // The desk serves the first spelling the shops used; the chip on this shelf may carry a later one.
+    expect(ask.spellings).toEqual(["60L", "lita 60"]);
+    expect(ask.shopIds).toEqual(["s-1", "s-2"]);
+    expect([ask.status, ask.note, ask.resolvedAt]).toEqual(["refused", "Tunaujaza 20L tu.", "2026-12-02T10:00:00Z"]);
+  });
+
+  it("reads a line with no spellings as the one the server served", async () => {
+    probe.respond = { status: 200, body: { asks: [{ rowId: "r-1", value: "20L" }] } };
+    const [ask] = await fetchMyCatalogAsks();
+    // Without the fallback a chip would match nothing and a real refusal would read as a plain size.
+    expect([ask.spellings, ask.shopIds]).toEqual([["20L"], []]);
   });
 });

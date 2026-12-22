@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   getCatalogFacets, searchMasterCatalog, tapToAddProducts,
 } from "@/lib/api/domains/catalog";
+import { fetchMyCatalogAsks, type CatalogAsk } from "@/lib/api/domains/catalogCurator";
 import type { CatalogFacets, TapToAddLine } from "@/lib/api/domains/catalog";
 import { inventoryKeys } from "./useInventory";
 import { productsKeys } from "./useProducts";
@@ -11,6 +12,9 @@ export const catalogKeys = {
   all: ["master-catalog"] as const,
   lists: () => [...catalogKeys.all, "search"] as const,
   facets: (shopId: string | null) => [...catalogKeys.all, "facets", shopId] as const,
+  // A function like its siblings: a plain `[...catalogKeys.all, …]` here runs while the object is
+  // still being built, which is a reference to itself before it exists — the module never loads.
+  myAsks: () => [...catalogKeys.all, "asks"] as const,
 };
 
 export interface CatalogFilter {
@@ -78,6 +82,22 @@ export function useCatalogFacets(shopId: string | null) {
     queryFn: () => getCatalogFacets({ shopId: shopId! }),
     enabled: !!shopId,
     staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * What this shop asked the catalogue, and what a lead said back.
+ *
+ * Read once for the whole picker rather than once per row: an answer belongs to a shop, and the
+ * variant sheet only needs the lines of the row in front of it. A tap invalidates it along with the
+ * rest of the catalogue keys, because a tap is what files a question that was not asked before.
+ */
+export function useCatalogMyAsks(enabled: boolean) {
+  return useQuery<CatalogAsk[]>({
+    queryKey: catalogKeys.myAsks(),
+    queryFn: fetchMyCatalogAsks,
+    enabled,
+    staleTime: 60_000,
   });
 }
 
