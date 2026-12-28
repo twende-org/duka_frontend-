@@ -826,12 +826,12 @@ export default function AdminCatalog() {
           className="flex min-h-11 max-w-[60vw] items-center gap-1.5 rounded-md border border-border/60 px-2.5 text-xs font-bold lg:hidden"
         >
           <FolderTree className="h-4 w-4 shrink-0 text-primary" />
-          <span className="truncate">{filteredWord ? wordName(filteredWord) : (section?.nameSw || section?.name || t("admin.catalogTreeHeading"))}</span>
+          <span className="truncate">{filteredWord ? wordName(filteredWord) : (section?.name || section?.nameSw || t("admin.catalogTreeHeading"))}</span>
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
         </button>
         {filteredWord && (
           <span className="flex min-h-11 items-center gap-1 rounded-md bg-primary/10 px-2.5 text-xs font-bold text-primary lg:min-h-9">
-            <span className="max-w-24 truncate">{section?.nameSw || section?.name}</span>
+            <span className="max-w-24 truncate">{section?.name || section?.nameSw}</span>
             <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="truncate">{wordName(filteredWord)}</span>
             <button
@@ -1268,7 +1268,7 @@ export default function AdminCatalog() {
         open={shelfOpen}
         onClose={() => { setShelfOpen(false); setShelfInitial(undefined); }}
         sectionKey={sectionKey}
-        sectionLabel={section?.nameSw || section?.name || ""}
+        sectionLabel={section?.name || section?.nameSw || ""}
         words={words}
         initialDrafts={shelfInitial}
         onFiled={reload}

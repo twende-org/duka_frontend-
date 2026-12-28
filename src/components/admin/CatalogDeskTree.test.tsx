@@ -45,11 +45,20 @@ describe("CatalogDeskTree", () => {
 
   it("lists the verticals with the counts the server counted", () => {
     render(<CatalogDeskTree {...base} />);
-    expect(within(item("Chakula")).getByText("120")).toBeTruthy();
-    expect(within(item("Chakula")).getByText("4 admin.catalogPendingCount")).toBeTruthy();
+    expect(within(item("Food")).getByText("120")).toBeTruthy();
+    expect(within(item("Food")).getByText("4 admin.catalogPendingCount")).toBeTruthy();
     // The open vertical shows its shelves; the other one stays lazy until it is opened.
     expect(screen.getByRole("treeitem", { name: /^Mafuta ya Kupikia/ })).toBeTruthy();
-    expect(item("Simu").getAttribute("aria-expanded")).toBe("false");
+    expect(item("Phones").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("names a vertical in English while its shelves stay in the reader's language", () => {
+    // The vertical names are the curator's filing vocabulary, so they read the same whatever the
+    // desk language is. The words underneath are what a merchant's shelf is filed under, so those
+    // keep following the switch — one row of this tree has to be readable both ways.
+    render(<CatalogDeskTree {...base} lang="sw" />);
+    expect(screen.queryByRole("treeitem", { name: /^Chakula/ })).toBeNull();
+    expect(within(item("Food")).getByText("Mafuta ya Kupikia")).toBeTruthy();
   });
 
   it("opens a shelf word with its own live and waiting figures", () => {
@@ -67,14 +76,14 @@ describe("CatalogDeskTree", () => {
     render(<CatalogDeskTree {...base} onSelect={onSelect} />);
     fireEvent.click(item("Mafuta ya Kupikia"));
     expect(onSelect).toHaveBeenCalledWith("word:w-1");
-    fireEvent.click(item("Simu"));
+    fireEvent.click(item("Phones"));
     expect(onSelect).toHaveBeenCalledWith("section:electronics");
   });
 
   it("strips the node prefix before asking for a vertical's shelves", () => {
     const onLoadWords = vi.fn();
     render(<CatalogDeskTree {...base} selectedId="section:electronics" onLoadWords={onLoadWords} />);
-    fireEvent.click(item("Simu"));
+    fireEvent.click(item("Phones"));
     expect(onLoadWords).toHaveBeenCalledWith("electronics");
   });
 
@@ -86,7 +95,7 @@ describe("CatalogDeskTree", () => {
         selectedId="section:electronics"
       />,
     );
-    expect(item("Chakula").textContent).toContain("admin.catalogReadOnly");
+    expect(item("Food").textContent).toContain("admin.catalogReadOnly");
   });
 
   it("ends the branch at a shelf instead of asking the API for shelves inside a shelf", () => {

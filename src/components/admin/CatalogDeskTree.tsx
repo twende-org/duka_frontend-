@@ -40,7 +40,10 @@ export function CatalogDeskTree({
     const words = wordsBySection[section.key];
     return {
       id: sectionNodeId(section.key),
-      label: section.nameSw || section.name,
+      // English on purpose: this tree is the curator's work list, and the vertical names are the
+      // ones written for someone deciding where a product belongs. Shelf words stay in the
+      // reader's language, and the merchant's pills keep their Swahili.
+      label: section.name || section.nameSw,
       // A vertical a typist may read but not file has to say so before they type into it.
       hint: section.canWrite ? undefined : t("admin.catalogReadOnly"),
       count: section.live,

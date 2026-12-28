@@ -96,7 +96,7 @@ export function CatalogCoveragePanel({ sections, unfiled, onPick }: CatalogCover
                         onClick={() => onPick(section.key)}
                         className="max-w-[9rem] truncate text-left hover:text-primary hover:underline sm:max-w-[12rem]"
                       >
-                        {section.nameSw || section.name}
+                        {section.name || section.nameSw}
                       </button>
                     </th>
                     {COLUMNS.map((column) => (

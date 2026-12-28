@@ -26,7 +26,8 @@ vi.mock("@/lib/i18n", () => ({
 
 function section(key: string, extra: Partial<CatalogSectionStat> = {}): CatalogSectionStat {
   return {
-    key, name: key, nameSw: key === "food" ? "Chakula" : "Simu", live: 20, pending: 3,
+    key, name: key === "food" ? "Food & Groceries" : "Electronics & Phones",
+    nameSw: key === "food" ? "Chakula" : "Simu", live: 20, pending: 3,
     canWrite: true, rows: 27, tapped: 9, shops: 4, coded: 12, sized: 2,
     wordsFiled: 6, wordsUnused: 1, asksOpen: 3, ...extra,
   };
@@ -56,7 +57,7 @@ describe("CatalogCoveragePanel", () => {
   it("prints the numbers the server counted, in the column they belong to", () => {
     panel();
     fireEvent.click(screen.getByText("admin.coverageHeading"));
-    const row = screen.getByRole("row", { name: /Chakula/ });
+    const row = screen.getByRole("row", { name: /Food & Groceries/ });
     expect(["27", "9", "4", "12", "2", "6 (1)", "3"].map((figure) =>
       row.textContent?.includes(figure))).toEqual([true, true, true, true, true, true, true]);
   });
@@ -64,7 +65,11 @@ describe("CatalogCoveragePanel", () => {
   it("names a vertical and switches to it in one tap", () => {
     const { onPick } = panel();
     fireEvent.click(screen.getByText("admin.coverageHeading"));
-    fireEvent.click(screen.getByText("Simu"));
+    // The scoreboard is staff-facing, so it carries the filing name rather than the pill a
+    // merchant reads — a typist told to "fill Simu" has no idea that column is handsets.
+    expect(screen.queryByText("Chakula")).toBeNull();
+    expect(screen.queryByText("Simu")).toBeNull();
+    fireEvent.click(screen.getByText("Electronics & Phones"));
     expect(onPick).toHaveBeenCalledWith("electronics");
   });
 
