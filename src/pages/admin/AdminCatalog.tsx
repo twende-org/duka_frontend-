@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CatalogBrandInput } from "@/components/admin/CatalogBrandInput";
 import { Loader } from "@/components/common/Loader";
 import { CameraCapture } from "@/components/common/CameraCapture";
 import { Pill } from "@/components/catalog/Pill";
@@ -1033,8 +1034,8 @@ export default function AdminCatalog() {
 
               <div>
                 <Label htmlFor="catalog-brand" className="mb-1 block">{t("admin.catalogFieldBrand")}</Label>
-                <Input id="catalog-brand" value={draft.brand}
-                  onChange={(event) => setDraft({ ...draft, brand: event.target.value })}
+                <CatalogBrandInput id="catalog-brand" value={draft.brand} section={sectionKey || undefined} t={t}
+                  onChange={(next) => setDraft({ ...draft, brand: next })}
                   placeholder={t("admin.catalogFieldBrandPlaceholder")} />
                 <FormError text={errors.brand} />
               </div>

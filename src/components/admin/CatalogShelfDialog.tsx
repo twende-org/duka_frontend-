@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/select";
 import { CameraCapture } from "@/components/common/CameraCapture";
 import { CatalogDetailFields, fieldLabel, missingRequired, type FieldValues } from "./CatalogDetailFields";
+import { CatalogBrandInput } from "./CatalogBrandInput";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { compressImage } from "@/lib/imageUtils";
@@ -297,9 +298,9 @@ export const CatalogShelfDialog: React.FC<CatalogShelfDialogProps> = ({
                             ))}
                           </SelectContent>
                         </Select>
-                        <Input className="h-9" value={item.brand} readOnly={Boolean(item.filed)}
-                          placeholder={t("admin.catalogFieldBrand")} aria-label={t("admin.catalogFieldBrand")}
-                          onChange={(event) => patchItem(item.key, { brand: event.target.value })} />
+                        <CatalogBrandInput value={item.brand} section={sectionKey} readOnly={Boolean(item.filed)}
+                          placeholder={t("admin.catalogFieldBrand")} inputClassName="h-9"
+                          onChange={(next) => patchItem(item.key, { brand: next })} t={t} />
                       </div>
 
                       {!item.filed && (clash || missing.length > 0 || item.draft.unplacedCategory) && (

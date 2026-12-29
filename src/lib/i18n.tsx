@@ -1370,6 +1370,8 @@ const translations = {
   "admin.catalogClashSizes": { sw: "Inapatikana kwa", en: "It already comes in" },
   "admin.catalogClashOffering": { sw: "unaongeza", en: "you are filing" },
   "admin.catalogFieldBrand": { sw: "Chapa", en: "Brand" },
+  "admin.catalogBrandSuggest": { sw: "Chapa zilizopo katalogoni", en: "Brands already filed" },
+  "admin.catalogBrandNew": { sw: "Mpya — itahifadhiwa kama ulivyoandika", en: "New — saved exactly as typed" },
   "admin.catalogFieldBrandPlaceholder": { sw: "Kama ilivyo kwenye kifurushi", en: "As printed on the pack" },
   "admin.catalogFieldCategory": { sw: "Kundi", en: "Category" },
   "admin.catalogIdentityGroup": { sw: "Kitu gani", en: "What it is" },

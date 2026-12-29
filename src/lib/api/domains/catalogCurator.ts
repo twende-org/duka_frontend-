@@ -42,6 +42,7 @@ const CATEGORIES_PATH = "/api/v1/catalog/categories/";
 const DRAFTS_PATH = "/api/v1/catalog/ai-draft/";
 const ROWS_PATH = "/api/v1/catalog/master-products/";
 const CLASH_PATH = "/api/v1/catalog/master-products/clash/";
+const BRANDS_PATH = "/api/v1/catalog/master-products/brands/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
 const ASKS_PATH = "/api/v1/catalog/asks/";
 const CREDITS_PATH = "/api/v1/catalog/credits/";
@@ -632,6 +633,37 @@ export async function fetchCatalogClash(input: {
     },
   });
   return { name: fromApiClash(body?.name), barcode: fromApiClash(body?.barcode) };
+}
+
+/** One brand the catalogue already holds, and how many rows wear it. */
+export interface CatalogBrandSuggestion {
+  brand: string;
+  count: number;
+}
+
+/**
+ * Ask which brands the catalogue already carries, while the brand box is being typed into.
+ *
+ * The typist taps a spelling the book already uses instead of adding a fourth one, which is what
+ * splits one maker into three filters in a shop. The answer is scoped server-side to the verticals
+ * this account files, and it counts rows no lead has published yet — the ones a teammate typed this
+ * morning and the next typist is about to type again.
+ */
+export async function fetchCatalogBrands(input: {
+  q?: string;
+  section?: string;
+}): Promise<CatalogBrandSuggestion[]> {
+  const body = await getApiClient().get<Record<string, unknown>>(BRANDS_PATH, {
+    query: { q: input.q || undefined, section: input.section || undefined },
+  });
+  const rows = Array.isArray(body?.brands) ? body.brands : [];
+  return rows.slice(0, 8).map((entry) => {
+    const row = (entry || {}) as Record<string, unknown>;
+    return {
+      brand: typeof row.brand === "string" ? row.brand : "",
+      count: numOf(row.count),
+    };
+  }).filter((entry) => entry.brand);
 }
 
 export async function createCatalogRow(draft: CatalogRowDraft): Promise<CatalogRow> {
