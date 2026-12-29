@@ -27,7 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { CatalogBrandInput } from "@/components/admin/CatalogBrandInput";
+import { CatalogBrandInput, CatalogWarrantyInput } from "@/components/admin/CatalogBrandInput";
 import { Loader } from "@/components/common/Loader";
 import { CameraCapture } from "@/components/common/CameraCapture";
 import { Pill } from "@/components/catalog/Pill";
@@ -1156,9 +1156,9 @@ export default function AdminCatalog() {
                   {/* One product's sizes live on this row, not as one row each: two master rows
                       for 20L and 30L is one bucket split inside every shop that taps it in. */}
                   <div className="mt-1 grid grid-cols-1 gap-3 rounded-md border border-border/60 p-2 sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>div]:min-w-0">
-                    <VariantChips kind="size" values={draft.sizeOptions ?? []}
+                    <VariantChips kind="size" values={draft.sizeOptions ?? []} section={sectionKey || undefined}
                       onChange={(values) => setDraft({ ...draft, sizeOptions: values })} t={t} />
-                    <VariantChips kind="colour" values={draft.colourOptions ?? []}
+                    <VariantChips kind="colour" values={draft.colourOptions ?? []} section={sectionKey || undefined}
                       onChange={(values) => setDraft({ ...draft, colourOptions: values })} t={t} />
                   </div>
 
@@ -1179,8 +1179,12 @@ export default function AdminCatalog() {
                     </div>
                     <div>
                       <Label htmlFor="catalog-warranty" className="mb-1 block">{t("admin.catalogFieldWarranty")}</Label>
-                      <Input id="catalog-warranty" value={draft.defaultWarranty || ""}
-                        onChange={(event) => setDraft({ ...draft, defaultWarranty: event.target.value })}
+                      {/* The taps carry the wording the rows already promise. "12 months warranty" and
+                          "1 year warranty" are one promise written two ways, and a third wording typed
+                          here becomes a third filter a shop has to recognise. */}
+                      <CatalogWarrantyInput id="catalog-warranty" value={draft.defaultWarranty || ""}
+                        section={sectionKey || undefined} t={t}
+                        onChange={(next) => setDraft({ ...draft, defaultWarranty: next })}
                         placeholder={t("admin.catalogFieldWarrantyPlaceholder")} />
                     </div>
                   </div>

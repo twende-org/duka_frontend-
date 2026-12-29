@@ -10,13 +10,15 @@
  * are full teaches a typist working from a faded carton to invent values — which is
  * worse than an honest gap for the lead to see.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { FIELD_TYPES, type CatalogField, type CatalogFieldType } from "@/lib/api/domains/catalogCurator";
+import {
+  fetchCatalogVariants, FIELD_TYPES, type CatalogField, type CatalogFieldType,
+} from "@/lib/api/domains/catalogCurator";
 import type { CatalogVariant } from "@/types";
 import type { TranslationKey } from "@/lib/i18n";
 import { matchUnitByName, UNITS } from "@/lib/units";
@@ -634,6 +636,8 @@ interface VariantChipsProps {
   values: CatalogVariant[];
   onChange: (next: CatalogVariant[]) => void;
   t: TFunction;
+  /** Offer the sizes this vertical files; omit to offer everything this account may read. */
+  section?: string;
 }
 
 /**
@@ -649,9 +653,12 @@ interface VariantChipsProps {
  * Codes stay folded away until a row has a value to hang one on, so a row with no variants is
  * still two lines rather than a form no grocery typist ever needs.
  */
-export const VariantChips: React.FC<VariantChipsProps> = ({ kind, values, onChange, t }) => {
+export const VariantChips: React.FC<VariantChipsProps> = ({ kind, values, onChange, t, section }) => {
   const [draft, setDraft] = useState("");
   const [codesOpen, setCodesOpen] = useState(() => values.some((entry) => entry.barcode));
+  const [offered, setOffered] = useState<string[]>([]);
+  const [focused, setFocused] = useState(false);
+  const seq = useRef(0);
   const sizes = kind === "size";
   const full = values.length >= OPTIONS_MAX;
   const pending = draft.trim();
@@ -659,6 +666,21 @@ export const VariantChips: React.FC<VariantChipsProps> = ({ kind, values, onChan
   // would have become anyway. A "/" stays inside a value: "42/43" is one half size.
   const words = pending.split(/[,\n;|·]+/).map((word) => word.trim()).filter(Boolean);
   const fresh = words.filter((word) => !values.some((entry) => entry.value.toLowerCase() === word.toLowerCase()));
+
+  const chosen = new Set(values.map((entry) => entry.value.trim().toLowerCase()));
+
+  // Read only while the box is open, so a form with twelve size boxes on it does not fire twelve
+  // requests nobody is looking at. A dead read leaves the box working as it always did.
+  useEffect(() => {
+    if (!focused) return;
+    const call = ++seq.current;
+    const timer = setTimeout(() => {
+      fetchCatalogVariants({ kind, q: pending, section })
+        .then((rows) => { if (call === seq.current) setOffered(rows.map((row) => row.value)); })
+        .catch(() => { if (call === seq.current) setOffered([]); });
+    }, pending ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [focused, pending, kind, section]);
 
   function commit() {
     if (!fresh.length || full) return;
@@ -673,6 +695,11 @@ export const VariantChips: React.FC<VariantChipsProps> = ({ kind, values, onChan
     }
     onChange([...values, ...added]);
     setDraft("");
+  }
+
+  function add(value: string) {
+    if (full || chosen.has(value.trim().toLowerCase())) return;
+    onChange([...values, { value: value.slice(0, OPTION_MAX), barcode: "" }]);
   }
 
   return (
@@ -709,6 +736,25 @@ export const VariantChips: React.FC<VariantChipsProps> = ({ kind, values, onChan
         </div>
       )}
 
+      {focused && offered.filter((value) => !chosen.has(value.trim().toLowerCase())).length > 0 && (
+        <div className="mt-1.5">
+          <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+            {t(sizes ? "admin.catalogVariantSuggestSizes" : "admin.catalogVariantSuggestColours")}
+          </p>
+          {/* Sideways rather than wrapping: a wrapping rail pushes the typed box — and the phone
+              keyboard sitting under it — off the screen it is meant to be tapped from. */}
+          <div className="mt-1 flex gap-1 overflow-x-auto pb-0.5">
+            {offered.filter((value) => !chosen.has(value.trim().toLowerCase())).map((value) => (
+              <button key={value} type="button" onClick={() => add(value)}
+                onMouseDown={(event) => event.preventDefault()}
+                className="flex h-9 shrink-0 items-center rounded-full border border-border/70 bg-card px-3 text-[11px] font-medium hover:border-primary/60 hover:text-foreground">
+                {value}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="mt-1.5 flex items-center gap-1.5">
         <Input
           className="h-7 min-w-0 flex-1 text-[11px]"
@@ -717,6 +763,8 @@ export const VariantChips: React.FC<VariantChipsProps> = ({ kind, values, onChan
           maxLength={OPTION_MAX * 4}
           placeholder={t(sizes ? "admin.catalogVariantSizeNew" : "admin.catalogVariantColourNew")}
           aria-label={t(sizes ? "admin.catalogVariantAddSize" : "admin.catalogVariantAddColour")}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {

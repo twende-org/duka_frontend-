@@ -43,6 +43,8 @@ const DRAFTS_PATH = "/api/v1/catalog/ai-draft/";
 const ROWS_PATH = "/api/v1/catalog/master-products/";
 const CLASH_PATH = "/api/v1/catalog/master-products/clash/";
 const BRANDS_PATH = "/api/v1/catalog/master-products/brands/";
+const VARIANTS_PATH = "/api/v1/catalog/master-products/variants/";
+const WARRANTIES_PATH = "/api/v1/catalog/master-products/warranties/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
 const ASKS_PATH = "/api/v1/catalog/asks/";
 const CREDITS_PATH = "/api/v1/catalog/credits/";
@@ -566,6 +568,10 @@ export function photoDraftToRowInput(draft: CatalogPhotoDraft, overrides: Partia
     defaultWarranty: overrides.defaultWarranty ?? draft.warranty,
     requiresImei: overrides.requiresImei ?? draft.requiresImei,
     attributes: { ...attributes, ...(overrides.attributes ?? {}) },
+    // A photo shows one carton; the run beside it is the typist's to say. Left out when nothing was
+    // tapped, so a batch that never touched the chips files no variants rather than emptying them.
+    ...(overrides.sizeOptions?.length ? { sizeOptions: overrides.sizeOptions } : {}),
+    ...(overrides.colourOptions?.length ? { colourOptions: overrides.colourOptions } : {}),
     viaAi: true,
   };
 }
@@ -664,6 +670,69 @@ export async function fetchCatalogBrands(input: {
       count: numOf(row.count),
     };
   }).filter((entry) => entry.brand);
+}
+
+/** One size (or colour) the catalogue already files, and how many rows carry it. */
+export interface CatalogVariantSuggestion {
+  value: string;
+  count: number;
+}
+
+/**
+ * Ask which sizes or colours this vertical already files, while the chip box is being typed into.
+ *
+ * A bucket written four ways becomes four shelves in every shop that tapped the row in, so the box
+ * offers the spellings in use and a tap reuses one. Like brands, the answer counts rows still
+ * waiting on a lead — a teammate's `30L` typed this morning is exactly the size being retyped.
+ */
+export async function fetchCatalogVariants(input: {
+  kind: "size" | "colour";
+  q?: string;
+  section?: string;
+}): Promise<CatalogVariantSuggestion[]> {
+  const body = await getApiClient().get<Record<string, unknown>>(VARIANTS_PATH, {
+    query: {
+      kind: input.kind, q: input.q || undefined, section: input.section || undefined,
+    },
+  });
+  const rows = Array.isArray(body?.variants) ? body.variants : [];
+  return rows.slice(0, 6).map((entry) => {
+    const row = (entry || {}) as Record<string, unknown>;
+    return {
+      value: typeof row.value === "string" ? row.value : "",
+      count: numOf(row.count),
+    };
+  }).filter((entry) => entry.value);
+}
+
+/** One warranty the catalogue already promises, and how many rows carry it. */
+export interface CatalogWarrantySuggestion {
+  warranty: string;
+  count: number;
+}
+
+/**
+ * Ask which warranties this vertical already promises, while the warranty box is typed into.
+ *
+ * The book holds one promise written two ways — `12 months warranty` on most rows, `1 year warranty`
+ * on a few — so the box offers the wording in use and a tap reuses it. Four at most, and a guarantee
+ * nobody has filed is still typeable: the length a merchant promises is theirs to decide.
+ */
+export async function fetchCatalogWarranties(input: {
+  q?: string;
+  section?: string;
+}): Promise<CatalogWarrantySuggestion[]> {
+  const body = await getApiClient().get<Record<string, unknown>>(WARRANTIES_PATH, {
+    query: { q: input.q || undefined, section: input.section || undefined },
+  });
+  const rows = Array.isArray(body?.warranties) ? body.warranties : [];
+  return rows.slice(0, 4).map((entry) => {
+    const row = (entry || {}) as Record<string, unknown>;
+    return {
+      warranty: typeof row.warranty === "string" ? row.warranty : "",
+      count: numOf(row.count),
+    };
+  }).filter((entry) => entry.warranty);
 }
 
 export async function createCatalogRow(draft: CatalogRowDraft): Promise<CatalogRow> {

@@ -1367,6 +1367,8 @@ const translations = {
   "admin.catalogVariantCodes": { sw: "Kodi ya kila saizi", en: "A code for each one" },
   "admin.catalogVariantCodesHint": { sw: "Kifurushi cha saizi tofauti kina kodi tofauti. Acha tupu kama hakuna.", en: "A different size is usually a different packet code. Leave blank where there is none." },
   "admin.catalogVariantCodesColour": { sw: "Kodi ya kila rangi", en: "A code for each colour" },
+  "admin.catalogVariantSuggestSizes": { sw: "Saizi zilizopo", en: "Sizes already filed" },
+  "admin.catalogVariantSuggestColours": { sw: "Rangi zilizopo", en: "Colours already filed" },
   "admin.catalogClashSizes": { sw: "Inapatikana kwa", en: "It already comes in" },
   "admin.catalogClashOffering": { sw: "unaongeza", en: "you are filing" },
   "admin.catalogFieldBrand": { sw: "Chapa", en: "Brand" },
@@ -1382,7 +1384,11 @@ const translations = {
   "admin.catalogFiledStreak": { sw: "Umeandika mfululizo:", en: "Filed in a row:" },
   "admin.catalogFieldBarcode": { sw: "Kodi ya Paa (Barcode)", en: "Barcode" },
   "admin.catalogFieldWarranty": { sw: "Dhamana", en: "Warranty" },
-  "admin.catalogFieldWarrantyPlaceholder": { sw: "Mfano: Mwaka 1", en: "e.g. 1 year" },
+  // Not an example of a warranty: the book already holds "12 months warranty" and showing a fourth
+  // wording here is what the tap list below exists to prevent.
+  "admin.catalogFieldWarrantyPlaceholder": { sw: "Gusa moja au andika yako", en: "Tap one, or type your own" },
+  "admin.catalogWarrantySuggest": { sw: "Dhamana zilizopo katalogoni", en: "Warranties already filed" },
+  "admin.catalogWarrantyNew": { sw: "Mpya — itahifadhiwa kama ulivyoandika", en: "New — saved exactly as typed" },
   "admin.catalogFieldImage": { sw: "Kiungo cha Picha", en: "Image Link" },
   "admin.catalogFieldImei": { sw: "Hufuatiliwa moja moja", en: "Tracked unit by unit" },
   "admin.catalogFieldImeiHint": { sw: "Wauzaji watarekodi IMEI au nambari ya mfululizo kwa kila kipande.", en: "Cashiers record the IMEI or serial for each unit." },

@@ -23,7 +23,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { CameraCapture } from "@/components/common/CameraCapture";
-import { CatalogDetailFields, fieldLabel, missingRequired, type FieldValues } from "./CatalogDetailFields";
+import { CatalogDetailFields, fieldLabel, missingRequired, VariantChips, type FieldValues } from "./CatalogDetailFields";
 import { CatalogBrandInput } from "./CatalogBrandInput";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,7 @@ import {
   type CatalogPhotoDraft,
   type CatalogWord,
 } from "@/lib/api/domains/catalogCurator";
+import type { CatalogVariant } from "@/types";
 import { toast } from "sonner";
 
 /** One draft on the review list, with the typist's edits layered over the model's answer. */
@@ -48,6 +49,13 @@ interface ShelfItem {
   categoryId: string;
   requiresImei: boolean;
   values: FieldValues;
+  /**
+   * The sizes and colours this one photo's product comes in. A shelf photographed twice yields two
+   * drafts whose names differ by a size, and the fix is one row carrying both — which is only possible
+   * if the typist can say so here.
+   */
+  sizeOptions: CatalogVariant[];
+  colourOptions: CatalogVariant[];
   picked: boolean;
   expanded: boolean;
   filed?: string;
@@ -73,6 +81,8 @@ function itemFromDraft(draft: CatalogPhotoDraft, offset: number): ShelfItem {
     categoryId: draft.categoryId,
     requiresImei: draft.requiresImei,
     values: valuesOf(draft),
+    sizeOptions: [],
+    colourOptions: [],
     picked: !draft.already,
     expanded: false,
   };
@@ -170,6 +180,8 @@ export const CatalogShelfDialog: React.FC<CatalogShelfDialogProps> = ({
         category: item.categoryId,
         requiresImei: item.requiresImei,
         attributes: item.values,
+        sizeOptions: item.sizeOptions,
+        colourOptions: item.colourOptions,
       });
       try {
         const row = await createCatalogRow(body);
@@ -348,6 +360,15 @@ export const CatalogShelfDialog: React.FC<CatalogShelfDialogProps> = ({
                                 onCheckedChange={(value) => patchItem(item.key, { requiresImei: value })}
                                 aria-label={t("admin.catalogFieldImei")} />
                             </div>
+                          </div>
+                          {/* The sizes go on this row rather than becoming a second row: two drafts
+                              named "Ndoo 20L" and "Ndoo 30L" is one bucket split inside every shop
+                              that taps it in. */}
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))] sm:[&>div]:min-w-0">
+                            <VariantChips kind="size" values={item.sizeOptions} section={sectionKey} t={t}
+                              onChange={(values) => patchItem(item.key, { sizeOptions: values })} />
+                            <VariantChips kind="colour" values={item.colourOptions} section={sectionKey} t={t}
+                              onChange={(values) => patchItem(item.key, { colourOptions: values })} />
                           </div>
                           <CatalogDetailFields
                             idPrefix={`shelf-${item.key}`}

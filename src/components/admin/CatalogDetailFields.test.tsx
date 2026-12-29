@@ -1,9 +1,33 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CatalogDetailFields, CatalogWordFieldsEditor, VariantChips, type TFunction,
 } from "./CatalogDetailFields";
 import type { CatalogField } from "@/lib/api/domains/catalogCurator";
+
+/**
+ * The chip rail asks the catalogue what it already files, so only that read is stood in for. The
+ * rest of the module stays real: FIELD_TYPES and the bounds the editor checks itself are part of what
+ * these tests are about.
+ */
+const rail = vi.hoisted(() => ({
+  offered: [] as { value: string; count: number }[],
+  reads: [] as string[],
+  kinds: [] as string[],
+  sections: [] as (string | undefined)[],
+  error: false,
+}));
+
+vi.mock("@/lib/api/domains/catalogCurator", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/domains/catalogCurator")>()),
+  fetchCatalogVariants: vi.fn(async (input: { kind: string; q?: string; section?: string }) => {
+    rail.reads.push(input.q ?? "");
+    rail.kinds.push(input.kind);
+    rail.sections.push(input.section);
+    if (rail.error) throw new Error("offline");
+    return rail.offered;
+  }),
+}));
 
 /**
  * The shape a lead gave a detail has to survive both halves of this file.
@@ -400,5 +424,91 @@ describe("VariantChips", () => {
     render(<VariantChips kind="size" values={twelve} onChange={vi.fn()} t={t} />);
     expect(screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" })).toBeDisabled();
     expect(screen.getByText("admin.catalogVariantMax")).toBeInTheDocument();
+  });
+});
+
+describe("VariantChips taps the sizes this vertical already files", () => {
+  /**
+   * A size written four ways is four stock lines in every shop that tapped the row in, so the box
+   * shows what is filed — but only while it is open. A desk card holding twelve of these must not fire
+   * twelve reads nobody is looking at, and a rail that hid the typed box would be worse than none.
+   */
+  beforeEach(() => {
+    rail.offered = [];
+    rail.reads = [];
+    rail.kinds = [];
+    rail.sections = [];
+    rail.error = false;
+  });
+
+  it("offers a filed size once the box is open and puts it on the row", async () => {
+    rail.offered = [{ value: "30L", count: 4 }, { value: "50L", count: 1 }];
+    const onChange = vi.fn();
+    render(<VariantChips kind="size" values={[]} onChange={onChange} t={t} section="food" />);
+
+    fireEvent.focus(screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" }));
+    fireEvent.click(await screen.findByRole("button", { name: "30L" }));
+
+    expect(onChange).toHaveBeenCalledWith([{ value: "30L", barcode: "" }]);
+    expect(rail.sections).toContain("food");
+    expect(screen.getByText("admin.catalogVariantSuggestSizes")).toBeInTheDocument();
+  });
+
+  it("asks for colours when the colour box is the one open", async () => {
+    rail.offered = [{ value: "Blue", count: 2 }];
+    render(<VariantChips kind="colour" values={[]} onChange={vi.fn()} t={t} />);
+
+    fireEvent.focus(screen.getByRole("textbox", { name: "admin.catalogVariantAddColour" }));
+    await screen.findByRole("button", { name: "Blue" });
+
+    expect(rail.kinds).toEqual(["colour"]);
+    expect(screen.getByText("admin.catalogVariantSuggestColours")).toBeInTheDocument();
+  });
+
+  it("keeps a size already on the row out of the rail", async () => {
+    rail.offered = [{ value: "20L", count: 9 }, { value: "50L", count: 1 }];
+    render(
+      <VariantChips kind="size" values={[{ value: "20L", barcode: "" }]} onChange={vi.fn()} t={t} />,
+    );
+
+    fireEvent.focus(screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" }));
+    await screen.findByRole("button", { name: "50L" });
+
+    // The chip itself is not a tap target, so a second 20L would have to come from this rail.
+    expect(screen.queryByRole("button", { name: "20L" })).toBeNull();
+  });
+
+  it("narrows with the letters typed, so the rail keeps up with a thumb", async () => {
+    rail.offered = [{ value: "60L", count: 1 }];
+    render(<VariantChips kind="size" values={[]} onChange={vi.fn()} t={t} />);
+
+    const box = screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "6" } });
+
+    await waitFor(() => expect(rail.reads[rail.reads.length - 1]).toBe("6"));
+  });
+
+  it("stays quiet until a box is open", async () => {
+    render(<VariantChips kind="size" values={[]} onChange={vi.fn()} t={t} />);
+    // A shelf dialog mounts a pair of these per photo, so a read on mount is a request per card
+    // before anybody has looked at it. Longer than either delay the effect can be waiting on.
+    await new Promise((next) => { setTimeout(next, 350); });
+    expect(rail.reads).toEqual([]);
+  });
+
+  it("leaves the typed box working when the read fails", async () => {
+    rail.error = true;
+    const onChange = vi.fn();
+    render(<VariantChips kind="size" values={[]} onChange={onChange} t={t} />);
+
+    const box = screen.getByRole("textbox", { name: "admin.catalogVariantAddSize" });
+    fireEvent.focus(box);
+    await waitFor(() => expect(rail.reads.length).toBeGreaterThan(0));
+    expect(screen.queryByText("admin.catalogVariantSuggestSizes")).toBeNull();
+
+    fireEvent.change(box, { target: { value: "40L" } });
+    fireEvent.click(screen.getByRole("button", { name: "admin.catalogVariantAddSize" }));
+    expect(onChange).toHaveBeenCalledWith([{ value: "40L", barcode: "" }]);
   });
 });

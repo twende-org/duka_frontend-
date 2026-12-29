@@ -409,6 +409,27 @@ describe("photo drafts", () => {
     expect(input.attributes).not.toHaveProperty("pack_type");
   });
 
+  it("carries the sizes a typist tapped onto the row a photo files", () => {
+    // One carton is all a shelf photo can show, so the run beside it comes from the taps. A batch that
+    // dropped them would file one row per size — the split every shop inherits — without anybody choosing it.
+    const input = photoDraftToRowInput(oilDraft(), {
+      sizeOptions: [{ value: "5L", barcode: "6001234567890" }, { value: "20L", barcode: "" }],
+      colourOptions: [{ value: "Bluu", barcode: "" }],
+    });
+    expect(input.sizeOptions).toEqual([
+      { value: "5L", barcode: "6001234567890" }, { value: "20L", barcode: "" },
+    ]);
+    expect(input.colourOptions).toEqual([{ value: "Bluu", barcode: "" }]);
+  });
+
+  it("files no variants at all when the typist tapped none", () => {
+    // Sending empty lists would read as "clear this row's sizes" on the edit path, which is a
+    // different claim from "this photo batch never mentioned any".
+    const input = photoDraftToRowInput(oilDraft());
+    expect(input).not.toHaveProperty("sizeOptions");
+    expect(input).not.toHaveProperty("colourOptions");
+  });
+
   it("lets the typist's own edit beat what the model guessed", () => {
     const input = photoDraftToRowInput(oilDraft(), {
       name: "Sunco 5L (karathini)",
