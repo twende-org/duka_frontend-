@@ -19,8 +19,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, FolderTree, ImageUp, Loader2,
-  Pencil, Plus, Search, Sparkles, Trash2, X,
+  BookOpen, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, FileSpreadsheet, FolderTree,
+  ImageUp, Loader2, Pencil, Plus, Search, Sparkles, Trash2, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +36,7 @@ import {
   type FieldValues,
 } from "@/components/admin/CatalogDetailFields";
 import { CatalogShelfDialog } from "@/components/admin/CatalogShelfDialog";
+import { CatalogSheetDialog } from "@/components/admin/CatalogSheetDialog";
 import { CatalogWordForm } from "@/components/admin/CatalogWordForm";
 import CatalogDeskTree, { sectionNodeId, wordNodeId, wordNameOf } from "@/components/admin/CatalogDeskTree";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -187,6 +188,7 @@ export default function AdminCatalog() {
   const [photoCameraOpen, setPhotoCameraOpen] = useState(false);
   const [shelfExtra, setShelfExtra] = useState<CatalogPhotoDraft[]>();
   const [shelfOpen, setShelfOpen] = useState(false);
+  const [excelOpen, setExcelOpen] = useState(false);
   const [shelfInitial, setShelfInitial] = useState<CatalogPhotoDraft[] | undefined>();
   // A lead's inline editor for what one category asks a product to carry.
   const [wordEditor, setWordEditor] = useState<CatalogWord | null>(null);
@@ -761,6 +763,10 @@ export default function AdminCatalog() {
         </div>
         {canWrite && (
           <div className="flex gap-2">
+            <Button variant="outline" className="gap-2" onClick={() => setExcelOpen(true)}>
+              <FileSpreadsheet className="h-4 w-4" />
+              {t("admin.catalogSheetCta")}
+            </Button>
             <Button variant="outline" className="gap-2"
               onClick={() => { setShelfInitial(undefined); setShelfOpen(true); }}>
               <Camera className="h-4 w-4" />
@@ -1277,6 +1283,13 @@ export default function AdminCatalog() {
         words={words}
         initialDrafts={shelfInitial}
         onFiled={reload}
+      />
+      <CatalogSheetDialog
+        open={excelOpen}
+        onClose={() => setExcelOpen(false)}
+        sectionKey={sectionKey}
+        sectionLabel={section?.name || section?.nameSw || ""}
+        words={words}
       />
     </div>
   );

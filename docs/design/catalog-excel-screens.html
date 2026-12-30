@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="sw">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Staff desk — Excel sheet screens (design pass)</title>
+<style>
+  /* Tokens copied from src/index.css so the mockups match what ships. */
+  :root {
+    --bg: hsl(40 33% 98%);
+    --card: hsl(0 0% 100%);
+    --ink: hsl(24 10% 15%);
+    --muted: hsl(30 15% 94%);
+    --muted-ink: hsl(24 5% 50%);
+    --line: hsl(30 15% 88%);
+    --primary: hsl(36 90% 50%);
+    --primary-ink: #fff;
+    --primary-soft: hsl(36 90% 50% / .10);
+    --go: hsl(152 55% 38%);
+    --go-soft: hsl(152 55% 38% / .10);
+    --stop: hsl(0 72% 55%);
+    --stop-soft: hsl(0 72% 55% / .09);
+    --r-card: 14px;
+    --r-ctl: 9px;
+    font-size: 16px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 22px 44px; background: hsl(30 15% 90%);
+    color: var(--ink); font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  .lede { font-size: 13px; color: var(--muted-ink); margin: 0 0 22px; max-width: 1180px; line-height: 1.5; }
+  .strip { display: flex; gap: 26px; align-items: flex-start; flex-wrap: wrap; }
+  .bay { width: 390px; }
+  .bay > .cap { font-size: 12.5px; font-weight: 700; letter-spacing: .01em; margin: 0 0 9px; color: hsl(24 10% 28%); }
+  .bay > .cap span { display: block; font-weight: 500; color: var(--muted-ink); }
+  .phone {
+    width: 390px; height: 812px; overflow: hidden; background: var(--bg);
+    border: 1px solid hsl(30 15% 82%); border-radius: 26px; box-shadow: 0 18px 40px -22px hsl(24 20% 25% / .5);
+    display: flex; flex-direction: column;
+  }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 13px 14px 11px; border-bottom: 1px solid var(--line); background: var(--card); }
+  .bar .back { width: 30px; height: 30px; border-radius: var(--r-ctl); border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted-ink); font-size: 15px; }
+  .bar h2 { font-size: 15px; margin: 0; font-weight: 700; }
+  .bar .sub { font-size: 11.5px; color: var(--muted-ink); margin: 1px 0 0; }
+  .scroll { flex: 1; overflow: hidden; padding: 12px 14px 16px; }
+  .dock { border-top: 1px solid var(--line); background: var(--card); padding: 11px 14px 13px; box-shadow: 0 -6px 16px -14px hsl(24 20% 25% / .5); }
+  .dock .split { display: flex; gap: 8px; }
+  .dock .split .btn { flex: 1.5; } .dock .split .btn + .btn { flex: 1; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .btn { border-radius: var(--r-ctl); font-size: 14px; font-weight: 650; padding: 0 13px; height: 40px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid transparent; white-space: nowrap; }
+  .btn.primary { background: var(--primary); color: var(--primary-ink); }
+  .btn.line { background: var(--card); border-color: var(--line); color: var(--ink); }
+  .btn.quiet { background: transparent; color: var(--muted-ink); font-weight: 600; height: 34px; padding: 0 8px; }
+  .btn.sm { height: 34px; font-size: 13px; border-radius: 8px; }
+  .btn.block { width: 100%; justify-content: center; height: 46px; font-size: 15px; }
+  .btn:disabled { opacity: .45; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: 0 1px 2px hsl(24 20% 25% / .04); }
+  .pad { padding: 13px; }
+  .mt { margin-top: 10px; } .mt14 { margin-top: 14px; }
+  .h { font-size: 13px; font-weight: 700; margin: 0; }
+  .p { font-size: 12.5px; color: var(--muted-ink); margin: 3px 0 0; line-height: 1.5; }
+  .tag { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+  .tag.go { background: var(--go-soft); color: var(--go); }
+  .tag.stop { background: var(--stop-soft); color: var(--stop); }
+  .tag.wait { background: var(--primary-soft); color: hsl(30 80% 32%); }
+  .tag.calm { background: var(--muted); color: var(--muted-ink); font-weight: 600; }
+  .tabs { display: flex; gap: 6px; padding: 4px; background: var(--muted); border-radius: 11px; }
+  .tabs b { flex: 1; text-align: center; font-size: 13.5px; padding: 9px 0; border-radius: 8px; color: var(--muted-ink); font-weight: 600; }
+  .tabs b.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px hsl(24 20% 25% / .08); }
+  .file { display: flex; align-items: center; gap: 11px; }
+  .file .ic { width: 38px; height: 38px; border-radius: 9px; background: var(--go-soft); color: var(--go); display: grid; place-items: center; font-weight: 800; font-size: 11px; letter-spacing: .03em; }
+  .file .nm { font-size: 13.5px; font-weight: 650; word-break: break-all; }
+  .file .sz { font-size: 11.5px; color: var(--muted-ink); margin-top: 2px; }
+  .counts { display: flex; gap: 7px; }
+  .counts div { flex: 1; text-align: center; padding: 10px 4px 9px; border-radius: 11px; border: 1px solid var(--line); background: var(--card); }
+  .counts b { display: block; font-size: 21px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .counts small { font-size: 10.5px; color: var(--muted-ink); }
+  .counts .ok b { color: var(--go); } .counts .bad b { color: var(--stop); } .counts .dup b { color: hsl(30 80% 34%); }
+  .line-item { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .line-item:first-of-type { border-top: 0; }
+  .dot { width: 7px; height: 7px; border-radius: 999px; margin-top: 6px; flex: none; }
+  .dot.stop { background: var(--stop); } .dot.dup { background: hsl(30 85% 45%); } .dot.go { background: var(--go); }
+  .line-item .t { font-size: 13px; font-weight: 600; }
+  .line-item .t i { font-style: normal; color: var(--muted-ink); font-weight: 500; }
+  .line-item .r { font-size: 12px; color: var(--muted-ink); margin-top: 2px; line-height: 1.45; }
+  .note { display: flex; gap: 9px; font-size: 12.5px; line-height: 1.5; color: hsl(30 60% 26%); background: var(--primary-soft); border: 1px solid hsl(36 80% 76%); border-radius: 11px; padding: 10px 11px; }
+  .note b { font-weight: 700; }
+  .cols { display: flex; flex-wrap: wrap; gap: 5px; }
+  .cols span { font-size: 11.5px; padding: 5px 9px; border-radius: 999px; background: var(--muted); color: hsl(24 8% 32%); }
+  .cols span.need { background: var(--primary-soft); color: hsl(30 80% 30%); font-weight: 650; }
+  .q { padding: 11px 0; border-top: 1px solid var(--line); }
+  .q:first-child { border-top: 0; padding-top: 4px; }
+  .q .nm { font-size: 13.5px; font-weight: 650; }
+  .q .meta { font-size: 11.5px; color: var(--muted-ink); margin-top: 2px; }
+  .q .acts { display: flex; gap: 7px; margin-top: 9px; }
+  .batch { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 12px; border: 1px dashed hsl(36 70% 62%); background: var(--primary-soft); }
+  .batch .who { font-size: 12.5px; font-weight: 700; }
+  .batch .when { font-size: 11px; color: hsl(30 60% 30%); margin-top: 1px; }
+  .ghost-txt { font-size: 12px; color: var(--muted-ink); text-align: center; margin-top: 9px; }
+  .footnote { margin-top: 26px; font-size: 12.5px; color: var(--muted-ink); max-width: 1180px; line-height: 1.6; }
+  code { font-family: ui-monospace, monospace; font-size: 11.5px; background: var(--muted); padding: 1px 5px; border-radius: 5px; color: hsl(24 10% 25%); }
+</style>
+</head>
+<body>
+<h1>Staff desk — the two Excel screens (drawn, not built)</h1>
+<p class="lede">Who uses it: the <b>typist</b> (files the rows) and the <b>curator lead</b> (approves them). Both screens live inside the desk at <b>/admin/catalog</b>, in the vertical the typist already has open — nothing to choose twice. Swahili is what the desk shows by default; the English of each line is written under each frame.</p>
+
+<div class="strip">
+
+  <!-- ============ FRAME 1 — the desk + download step ============ -->
+  <div class="bay">
+    <p class="cap">1 · The button, and the sheet ready to take <span>Desk header now carries one extra control: <b>Orodha ya Excel</b>.</span></p>
+    <div class="phone">
+      <div class="bar">
+        <div class="back">‹</div>
+        <div style="flex:1">
+          <h2>Chakula na Vinywaji</h2>
+          <p class="sub">Makundi 14 · Bidhaa 118</p>
+        </div>
+        <div class="btn line sm" style="border-color:hsl(36 80% 62%); background:var(--primary-soft); color:hsl(30 80% 30%)">Orodha ya Excel</div>
+      </div>
+      <div class="scroll">
+        <div class="row">
+          <div class="tabs" style="flex:1">
+            <b class="on">Pakua orodha</b><b>Pakia uliyoyaza</b>
+          </div>
+          <div class="back" style="width:34px;height:34px;border-radius:9px;border:1px solid var(--line);display:grid;place-items:center;color:var(--muted-ink)">✕</div>
+        </div>
+
+        <div class="card pad mt14">
+          <div class="row">
+            <p class="h">Sehemu: Chakula na Vinywaji</p>
+            <span class="tag calm">CSV</span>
+          </div>
+          <p class="p">Orodha inajaza yenyewe makundi ambayo kiongozi ameidhinisha sehemuni hii. Herufi kama “Unga” haitaonekana ikiwa haijaidhinishwa.</p>
+        </div>
+
+        <div class="card pad mt">
+          <p class="h">Safu zilizomo</p>
+          <div class="cols mt">
+            <span class="need">name</span><span class="need">category</span>
+            <span>brand</span><span>barcode</span><span>sizes</span>
+            <span>colours</span><span>warranty</span><span>image_url</span>
+            <span>requires_imei</span><span>section</span>
+          </div>
+          <p class="p mt"><b>name</b> = jina la bidhaa, <b>category</b> = kundi. Zinahitajika; nyingine zinaweza kuwa tupu — tupu si kosa.</p>
+        </div>
+
+        <div class="note mt">
+          <span>ⓘ</span>
+          <div>Usiandike “hakuna” au “0”. Acha nafasi <b>tupu</b>. Neno lililoandikwa linakuwa thamani halisi kwenye rafu.</div>
+        </div>
+
+        <div class="btn primary block mt14">Pakua orodha ya Chakula</div>
+        <p class="ghost-txt">Fungua kwenye Excel au Google Sheets, jaza, kisha rudi hapa.</p>
+
+        <div class="card pad mt">
+          <div class="row">
+            <p class="h">Leo</p>
+            <span class="tag calm">27 / 40</span>
+          </div>
+          <p class="p">Orodha hii ina makundi 14 ya sehemu hii pekee, na saizi zilizotumika tayari.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ FRAME 2 — upload + verdict ============ -->
+  <div class="bay">
+    <p class="cap">2 · After the typist uploads: the verdict, before anything is saved <span>English: nothing is filed until “Tuma” is tapped.</span></p>
+    <div class="phone">
+      <div class="bar">
+        <div class="back">‹</div>
+        <div style="flex:1">
+          <h2>Pakia uliyoyaza</h2>
+          <p class="sub">Chakula na Vinywaji</p>
+        </div>
+        <div class="tag go">48 safu</div>
+      </div>
+      <div class="scroll">
+        <div class="card pad file">
+          <div class="ic">CSV</div>
+          <div>
+            <p class="nm">chakula-desemba-30.csv</p>
+            <p class="sz">488 KB · kubofya hapa kuchagua faili nyingine</p>
+          </div>
+        </div>
+
+        <div class="counts mt14">
+          <div class="ok"><b>39</b><small>zeko sawa</small></div>
+          <div class="bad"><b>6</b><small>zitakataliwa</small></div>
+          <div class="dup"><b>3</b><small>marudio</small></div>
+        </div>
+
+        <div class="card pad mt14">
+          <p class="h">Kwa nini zimekataliwa</p>
+          <div class="mt">
+            <div class="line-item">
+              <span class="dot stop"></span>
+              <div>
+                <p class="t">Safu 12 — <i>Maji Kilimanjaro 500ml</i></p>
+                <p class="r">Barcode si halali. Nambari ya mwisho haiilingani na zingine.</p>
+              </div>
+            </div>
+            <div class="line-item">
+              <span class="dot stop"></span>
+              <div>
+                <p class="t">Safu 19 — <i>Unga wa ngano</i></p>
+                <p class="r">Kundi “Unga wa ngano” halipo kwenye orodha ya kiongozi. Chagua kundi lililopo.</p>
+              </div>
+            </div>
+            <div class="line-item">
+              <span class="dot dup"></span>
+              <div>
+                <p class="t">Safu 27 — <i>Soda Pepsi 500ml</i></p>
+                <p class="r">Tayari iko kwenye katalogu (Chapa: Pepsi). Itaruka, haitaandikwa mara mbili.</p>
+              </div>
+            </div>
+          </div>
+          <div class="btn quiet mt" style="padding-left:0">Onyesha zote 9 ▾</div>
+        </div>
+
+        <div class="note mt">
+          <span>ⓘ</span>
+          <div>39 hizi zitakwenda kwenye <b>Inasubiri Idhini</b>. Hazitaonekani kwa wateja hadi kiongozi ataidhinisha.</div>
+        </div>
+      </div>
+      <div class="dock">
+        <div class="btn primary block">Tuma 39 kama vinavyosubiri</div>
+        <p class="ghost-txt" style="margin-top:8px">Zilizokataliwa: <b>Pakua orodha ya makosa</b></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ FRAME 3 — lead approval ============ -->
+  <div class="bay">
+    <p class="cap">3 · The lead's approval queue, one day later <span>English: one tap clears the whole sheet; the two rows with a gap are pulled out first.</span></p>
+    <div class="phone">
+      <div class="bar">
+        <div class="back">‹</div>
+        <div style="flex:1">
+          <h2>Inasubiri Idhini</h2>
+          <p class="sub">61 zinasubiri idhini yako</p>
+        </div>
+        <div class="btn line sm">Chuja</div>
+      </div>
+      <div class="scroll">
+        <div class="batch">
+          <div style="flex:1">
+            <p class="who">Amina Juma · faili moja · 39</p>
+            <p class="when">leo 14:20 · hakuna iliyofunguliwa bado</p>
+          </div>
+          <div class="btn primary sm">Fungulia zote 39</div>
+        </div>
+        <div class="btn line block mt" style="height:38px;font-size:13.5px">Fungulia moja moja</div>
+
+        <div class="card pad mt">
+          <div class="row">
+            <p class="h">Zinazohitaji macho yako</p>
+            <span class="tag stop">2</span>
+          </div>
+          <div class="q">
+            <div class="row">
+              <div>
+                <p class="nm">Sukari Mkubwa 50kg</p>
+                <p class="meta">Barabara · kundi: Sukari · <span style="color:var(--stop)">dhamana tupu</span></p>
+              </div>
+            </div>
+            <div class="acts">
+              <div class="btn primary sm">Fungulia Wateja</div>
+              <div class="btn line sm">Kataa</div>
+              <div class="btn quiet sm">Hariri</div>
+            </div>
+          </div>
+          <div class="q">
+            <div class="row">
+              <div>
+                <p class="nm">Maji Viczi 1litre</p>
+                <p class="meta">Viczi · kundi: Maji · <span style="color:var(--stop)">barcode tupu</span> · picha iko</p>
+              </div>
+            </div>
+            <div class="acts">
+              <div class="btn primary sm">Fungulia Wateja</div>
+              <div class="btn line sm">Kataa</div>
+              <div class="btn quiet sm">Hariri</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card pad mt">
+          <div class="row">
+            <p class="h">Zingine 37 zinaonekana kamili</p>
+            <div class="btn quiet sm">Fungua ▾</div>
+          </div>
+          <p class="p">Zina barcode, dhamana na picha. Bonyeza “Fungulia zote 39” hapo juu kuzifungulia pamoja.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="footnote">
+<b>Rules these screens follow.</b> The sheet only ever offers shelf words a lead approved for that one vertical, so an upload cannot invent a shelf. Every refusal names the spreadsheet line number and the plain reason, and good rows still go in even when the rest of the file is messy. Nothing a typist uploads is ever live on its own — it lands pending, and the lead's "Make Live" stays the only door to shops. The daily filing cap still counts, so a sheet cannot outrun the pay rules. Re-running the same file gives refusals marked "already filed", never a second copy of a product.
+
+<b>One thing to decide.</b> The header row of the file stays English (<code>name, category, sizes…</code>) because that is what the importer on the server already reads, and staff paste columns out of Google Sheets without retyping them. The screen around it stays Swahili. If you would rather the file itself read <code>Jina, Kundi, Saizi</code>, the importer has to learn those words too — that is one extra half-day, not a rebuild.
+</p>
+</body>
+</html>
