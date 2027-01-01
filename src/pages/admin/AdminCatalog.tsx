@@ -37,6 +37,7 @@ import {
 } from "@/components/admin/CatalogDetailFields";
 import { CatalogShelfDialog } from "@/components/admin/CatalogShelfDialog";
 import { CatalogSheetDialog } from "@/components/admin/CatalogSheetDialog";
+import { CatalogSheetUpload } from "@/components/admin/CatalogSheetUpload";
 import { CatalogWordForm } from "@/components/admin/CatalogWordForm";
 import CatalogDeskTree, { sectionNodeId, wordNodeId, wordNameOf } from "@/components/admin/CatalogDeskTree";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -773,6 +774,7 @@ export default function AdminCatalog() {
               <FileSpreadsheet className="h-4 w-4" />
               {t("admin.catalogSheetCta")}
             </Button>
+            <CatalogSheetUpload />
             <Button variant="outline" className="gap-2"
               onClick={() => { setShelfInitial(undefined); setShelfOpen(true); }}>
               <Camera className="h-4 w-4" />
