@@ -13,6 +13,8 @@
  *   DELETE /api/v1/catalog/master-products/{id}/             (switches the row off)
  *   POST   /api/v1/catalog/master-products/{id}/publish|reject|restore/
  *   GET    /api/v1/catalog/edits/?days&user&row             (lead)
+ *   GET    /api/v1/catalog/brands/?q&page                   (the makers a lead settles)
+ *   PATCH  /api/v1/catalog/brands/{id}/                     (lead: what kind of maker it is)
  *   GET    /api/v1/catalog/asks/?status&row                 (lead)
  *   POST   /api/v1/catalog/asks/resolve/                    (lead, of that vertical)
  *   GET    /api/v1/catalog/fitment-claims/?status&section&row
@@ -45,6 +47,7 @@ const DRAFTS_PATH = "/api/v1/catalog/ai-draft/";
 const ROWS_PATH = "/api/v1/catalog/master-products/";
 const CLASH_PATH = "/api/v1/catalog/master-products/clash/";
 const BRANDS_PATH = "/api/v1/catalog/master-products/brands/";
+const MAKERS_PATH = "/api/v1/catalog/brands/";
 const VARIANTS_PATH = "/api/v1/catalog/master-products/variants/";
 const WARRANTIES_PATH = "/api/v1/catalog/master-products/warranties/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
@@ -740,6 +743,84 @@ export async function fetchCatalogWarranties(input: {
   }).filter((entry) => entry.warranty);
 }
 
+/**
+ * One maker the vocabulary table holds, and how many rows already stand on it.
+ *
+ * Different from `CatalogBrandSuggestion`, which counts the spellings typed onto rows. This is the list
+ * a row can *link* to: choosing a maker here is what lets a shop filter "TVS parts", and a spelling that
+ * is not filed is only text on one row.
+ */
+export interface CatalogMaker {
+  id: string;
+  name: string;
+  brandType: string;
+  rows: number;
+  /** Who settled the kind, empty when nobody has. A backfilled maker defaults to `genuine` — the
+   *  blank is the list a lead works, not a missing value. Optional because a sheet's reference tabs
+   *  carry the name and the count only. */
+  typeSetBy?: string;
+}
+
+/**
+ * What a maker can be called, and the only names the desk offers.
+ *
+ * These five are the backend `Brand.TYPE_CHOICES` written down once so a selector cannot invent a sixth:
+ * a kind no filter knows is a value that reads as "unset" everywhere else. Keep this list and that
+ * tuple in step — adding a kind is a migration plus these words, not a new option on a dropdown.
+ */
+export const MAKER_KINDS = ["genuine", "aftermarket", "copy", "universal", "unbranded"] as const;
+export type CatalogMakerKind = (typeof MAKER_KINDS)[number];
+
+function makerOf(entry: unknown): CatalogMaker | null {
+  const row = (entry || {}) as Record<string, unknown>;
+  const name = stringOr(row.name);
+  return name ? {
+    id: stringOr(row.id), name,
+    brandType: stringOr(row.brand_type ?? row.brandType), rows: numOf(row.rows),
+    typeSetBy: stringOr(row.typeSetBy ?? row.type_set_by),
+  } : null;
+}
+
+/**
+ * The makers list, a page at a time — the desk a lead works rather than the box a typist types into.
+ *
+ * A maker autocomplete stops at twelve names on purpose. This one says how many there are, because
+ * settling what kind of maker each one is has a finish line: a desk that cannot tell "all 29 judged"
+ * from "the first 12 of a hundred" has no way to know it is done.
+ */
+export async function listCatalogMakers(
+  query: { q?: string; page?: number } = {},
+): Promise<{ makers: CatalogMaker[]; total: number; page: number }> {
+  const page = query.page ?? 1;
+  const body = await getApiClient().get<Record<string, unknown>>(MAKERS_PATH, {
+    query: { q: query.q || undefined, page },
+  });
+  const results = listOf(body?.results);
+  const makers = results.map(makerOf).filter((maker): maker is CatalogMaker => maker !== null);
+  return {
+    makers,
+    total: typeof body?.count === "number" ? body.count : results.length,
+    page,
+  };
+}
+
+/**
+ * Lead only: say what kind of maker this is — genuine, aftermarket, copy, universal, or unbranded.
+ *
+ * The kind of nothing else. A name is the spelling every row's free-text brand still carries, so
+ * renaming a maker is a merge with its own rules and has no door here. The server stamps who settled
+ * the answer and when, which is the whole reason a till can be told what the box promised.
+ */
+export async function settleCatalogMakerKind(id: string, kind: CatalogMakerKind): Promise<CatalogMaker> {
+  const body = await getApiClient().patch<Record<string, unknown>>(
+    `${MAKERS_PATH}${encodeURIComponent(id)}/`, { brandType: kind },
+  );
+  const maker = makerOf(body);
+  // A reply with no name is a server whose shape changed under us, not a maker the desk can list.
+  if (!maker) throw new Error("The maker came back without a name.");
+  return maker;
+}
+
 export async function createCatalogRow(draft: CatalogRowDraft): Promise<CatalogRow> {
   const body = await getApiClient().post<unknown>(ROWS_PATH, draft);
   return fromApiCatalogRow(body);
@@ -1096,6 +1177,10 @@ export interface PayoutReceipt {
 function numOf(value: unknown, fallback = 0): number {
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function listOf(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
 }
 
 function payoutStatusOf(value: unknown): PayoutStatus {

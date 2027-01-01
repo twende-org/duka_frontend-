@@ -1266,6 +1266,36 @@ const translations = {
   },
   "admin.fitsConfirmedToast": { sw: "{fit} imekaguliwa", en: "{fit} is confirmed" },
   "admin.fitsReopenedToast": { sw: "{fit} imerudi kwenye orodha", en: "{fit} is back in the queue" },
+  // The makers list, where a lead says what each spelling is. The five kinds are the backend's own
+  // choices word for word — a desk that offered a sixth would file a value no filter can name — and the
+  // Swahili is what a shopkeeper understands at the counter, not a translation of the English label.
+  "admin.makersHeading": { sw: "Chapa na aina zake", en: "Makers and what kind they are" },
+  "admin.makersDesc": {
+    sw: "Kila chapa iliyoandikwa mara moja kwa katalogu yote; aina yake ndiyo ahadi duka linapoipa mteja.",
+    en: "Each maker the catalogue files once — its kind is the promise a shop repeats to a customer.",
+  },
+  "admin.makersSearch": { sw: "Tafuta chapa", en: "Search makers" },
+  "admin.makersCount": { sw: "chapa {n}", en: "{n} makers" },
+  "admin.makersRows": { sw: "bidhaa {n}", en: "{n} rows" },
+  "admin.makersKindLabel": { sw: "Aina", en: "Kind" },
+  "admin.makersUndecided": { sw: "aina haijathibitishwa", en: "nobody has settled the kind" },
+  "admin.makersSettledBy": { sw: "iliamuliwa na", en: "settled by" },
+  "admin.makersKindLeadOnly": {
+    sw: "Meneja wa katalogu ndiye huamua aina ya chapa",
+    en: "A catalogue lead settles what kind a maker is",
+  },
+  "admin.makersKindSetToast": { sw: "{maker} sasa ni {kind}", en: "{maker} is now {kind}" },
+  "admin.makersLoadMore": { sw: "Onyesha zilizobaki", en: "Load the rest" },
+  "admin.makersRetry": { sw: "Jaribu tena", en: "Try again" },
+  "admin.makersEmptySearch": {
+    sw: "Hakuna chapa yenye jibu hilo. Chapa mpya huandikwa kutoka kwenye fomu ya bidhaa.",
+    en: "No maker answers that spelling. A new one is filed from the product form.",
+  },
+  "admin.makerKindGenuine": { sw: "Asli yake", en: "Genuine" },
+  "admin.makerKindAftermarket": { sw: "Ya kampuni nyingine", en: "Aftermarket" },
+  "admin.makerKindCopy": { sw: "Kopi", en: "Copy" },
+  "admin.makerKindUniversal": { sw: "Ya vyote", en: "Universal" },
+  "admin.makerKindUnbranded": { sw: "Haina chapa", en: "Unbranded" },
   // The scoreboard, counted by the server rather than guessed by this screen.
   "admin.coverageHeading": { sw: "Takwimu za katalogu", en: "Catalogue coverage" },
   "admin.coverageDesc": {

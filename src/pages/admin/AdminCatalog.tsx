@@ -43,6 +43,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import CatalogEarningsCard from "@/components/admin/CatalogEarningsCard";
 import { CatalogAskDesk } from "@/components/admin/CatalogAskDesk";
 import { CatalogFitCheckDesk } from "@/components/admin/CatalogFitCheckDesk";
+import { CatalogMakerDesk } from "@/components/admin/CatalogMakerDesk";
 import { CatalogCoveragePanel } from "@/components/admin/CatalogCoveragePanel";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { useAppSelector } from "@/store/hooks";
@@ -818,6 +819,10 @@ export default function AdminCatalog() {
         onOpenRow={openAskRow}
         onDecided={refreshCoverage}
       />
+      {/* What each filed maker actually is. Backfill set every one of them to genuine because it only
+          knew the spelling, and a copy sold as the maker's own is a claim a till cannot walk back — so
+          the list belongs beside the queue that decides the next row, not under the table. */}
+      <CatalogMakerDesk isLead={isLead} />
       <CatalogCoveragePanel
         sections={sections}
         unfiled={unfiled}
