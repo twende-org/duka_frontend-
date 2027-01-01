@@ -807,6 +807,25 @@ export interface CatalogVariant {
 }
 
 /**
+ * One branch of the fitment tree: what a part is for, named by the lead who filed it.
+ *
+ * `fullPath` is what a picker draws — a bare "GL" is Toyota's and Mercedes' at once — and the shape is
+ * shared by the two surfaces that read it: the curation desk claims a row against the tree, and a
+ * merchant's card and till repeat the same words back. One type, so the two cannot drift.
+ */
+export interface CatalogFitment {
+  id: string;
+  name: string;
+  targetType: string;
+  parentId: string | null;
+  fullPath: string;
+  /** What the claim itself says, e.g. "2005+". Blank when nobody added a note. */
+  note: string;
+  /** True when a lead checked this pair; an unconfirmed fit is shown either way. */
+  verified: boolean;
+}
+
+/**
  * One row of the platform-wide master catalog every shop shares (tap-to-add).
  * Identity only — never price or stock, because each shop keeps its own margin
  * and its own units on its own `Product`.

@@ -1296,6 +1296,64 @@ const translations = {
   "admin.makerKindCopy": { sw: "Kopi", en: "Copy" },
   "admin.makerKindUniversal": { sw: "Ya vyote", en: "Universal" },
   "admin.makerKindUnbranded": { sw: "Haina chapa", en: "Unbranded" },
+  // The fits vocabulary: the makes, models and engines a part is filed against, one vertical at a time.
+  "admin.fitsTreeHeading": { sw: "Modeli ambazo kipuri kinafaa", en: "Models a part fits" },
+  "admin.fitsTreeDesc": {
+    sw: "Chapa, kisha modeli, kisha injini — maneno ambazo uwingiano huandikwa, kitengo kimoja kwa "
+      + "wakati. Uwingiano ulioandikwa hapa ndio jibu kila duka li-liambia mteja.",
+    en: "The make, then the model, then the engine — the words a fit is filed against, one vertical at "
+      + "a time. A fit filed here is the answer every shop repeats to a customer.",
+  },
+  "admin.fitsTreePickSection": { sw: "Chagua kitengo kwanza", en: "Pick a vertical first" },
+  "admin.fitsTreeSearch": { sw: "Tafuta modeli", en: "Search models" },
+  "admin.fitsTreeRetry": { sw: "Jaribu tena", en: "Try again" },
+  "admin.fitsTreeRoot": { sw: "Chapa zote", en: "All makes" },
+  "admin.fitsTreeSearchResults": { sw: "Matokeo ya utafutaji", en: "Search results" },
+  "admin.fitsTreeTruncated": {
+    sw: "Inaonyesha zilizobaki 40 kwanza. Tafuta ili kupunguza orodha.",
+    en: "Showing first 40. Search to narrow.",
+  },
+  "admin.fitsTreeEmpty": {
+    sw: "Hakuna kitu kilichoandikwa katika kitengo hiki bado.",
+    en: "Nothing filed in this vertical yet.",
+  },
+  "admin.fitsTreeNoResults": {
+    sw: "Hakuna lililoandikwa linalolingana na {q}",
+    en: "Nothing filed matches {q}",
+  },
+  "admin.fitsTreeOpen": { sw: "Fungua", en: "Open" },
+  "admin.fitsTreeAddMake": { sw: "Ongeza chapa", en: "Add a make" },
+  "admin.fitsTreeAddModel": { sw: "Ongeza modeli chini ya {name}", en: "Add a model under {name}" },
+  "admin.fitsTreeAddEngine": { sw: "Ongeza injini chini ya {name}", en: "Add an engine under {name}" },
+  "admin.fitsTreeNeedsName": {
+    sw: "Taja chapa, modeli au injini unayouandika.",
+    en: "Name the make, model or engine you are filing.",
+  },
+  "admin.fitsTreeNeedsSection": {
+    sw: "Taja kitengo uwingiano huu unachohusiana nacho. Uwingiano usio na kitengo hauonekani katika "
+      + "kila orodha ya kitengo.",
+    en: "Name the vertical these fits belong to. A fit filed with no vertical is invisible to every "
+      + "lane's picker.",
+  },
+  "admin.fitsTreeDepthNote": {
+    sw: "Injini ndio kiwango cha kina zaidi ambacho dawati hili linaweza kutaja. Mwaka au badiliko la "
+      + "muundo andikwa kama maelezo kwenye uwingiano.",
+    en: "An engine is the deepest level this desk can name. Write a year or a body change as a note on "
+      + "the fit instead.",
+  },
+  "admin.fitsTreeNamePlaceholder": {
+    sw: "mf. Boxer, HLX 125, Galaxy A15",
+    en: "e.g. Boxer, HLX 125, Galaxy A15",
+  },
+  "admin.fitsTreeFile": { sw: "Iandikishe", en: "File it" },
+  "admin.fitsTreeFiledToast": {
+    sw: "{name} imeandikwa chini ya {path}",
+    en: "{name} is filed under {path}",
+  },
+  "admin.fitsTreeLeadOnly": {
+    sw: "Kiongozi wa katalogu ndiye huandika ambazo vipuri vinafaa. Orodha hii ni wazi kwa kila wakurati.",
+    en: "A catalogue lead files what a part fits. The list itself is open to every curator.",
+  },
   // The scoreboard, counted by the server rather than guessed by this screen.
   "admin.coverageHeading": { sw: "Takwimu za katalogu", en: "Catalogue coverage" },
   "admin.coverageDesc": {

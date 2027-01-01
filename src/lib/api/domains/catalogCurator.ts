@@ -15,6 +15,8 @@
  *   GET    /api/v1/catalog/edits/?days&user&row             (lead)
  *   GET    /api/v1/catalog/brands/?q&page                   (the makers a lead settles)
  *   PATCH  /api/v1/catalog/brands/{id}/                     (lead: what kind of maker it is)
+ *   GET    /api/v1/catalog/fitment-targets/?section&parent&q (the tree a fit is claimed from)
+ *   POST   /api/v1/catalog/fitment-targets/                  (lead: file a make, model or engine)
  *   GET    /api/v1/catalog/asks/?status&row                 (lead)
  *   POST   /api/v1/catalog/asks/resolve/                    (lead, of that vertical)
  *   GET    /api/v1/catalog/fitment-claims/?status&section&row
@@ -39,7 +41,8 @@
  */
 import { getApiClient } from "../index";
 import { booleanOr, optionalString, stringOr, isRecord, variantsOf } from "./catalog";
-import type { CatalogVariant } from "@/types";
+import { fitsOf } from "./products";
+import type { CatalogFitment, CatalogVariant } from "@/types";
 
 const SECTIONS_PATH = "/api/v1/catalog/sections/";
 const CATEGORIES_PATH = "/api/v1/catalog/categories/";
@@ -48,6 +51,7 @@ const ROWS_PATH = "/api/v1/catalog/master-products/";
 const CLASH_PATH = "/api/v1/catalog/master-products/clash/";
 const BRANDS_PATH = "/api/v1/catalog/master-products/brands/";
 const MAKERS_PATH = "/api/v1/catalog/brands/";
+const FITMENTS_PATH = "/api/v1/catalog/fitment-targets/";
 const VARIANTS_PATH = "/api/v1/catalog/master-products/variants/";
 const WARRANTIES_PATH = "/api/v1/catalog/master-products/warranties/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
@@ -819,6 +823,73 @@ export async function settleCatalogMakerKind(id: string, kind: CatalogMakerKind)
   // A reply with no name is a server whose shape changed under us, not a maker the desk can list.
   if (!maker) throw new Error("The maker came back without a name.");
   return maker;
+}
+
+/** The five kinds a fitment branch may be, exactly as ``FitmentTarget.TYPE_CHOICES`` spells them. */
+export const FITMENT_KINDS = ["make", "model", "engine", "device", "other"] as const;
+export type CatalogFitmentKind = (typeof FITMENT_KINDS)[number];
+
+/**
+ * Lead only: file one branch of the fits tree — a make, a model under a make, an engine under a model.
+ *
+ * ``section`` is not optional and is never sent blank. A target with no vertical answers the unfiltered
+ * read and no lane's list, so a filing that omits it makes a word every picker walks past; the door
+ * refuses it and this adapter refuses to offer it. ``parent`` is the branch opened in the desk, and
+ * absent means the top of the tree.
+ *
+ * Nothing here deletes or renames. A branch retired by hand takes every product's claim with it, and a
+ * renamed branch rewrites the answer every shop has already repeated to a customer.
+ */
+export async function createCatalogFitment(input: {
+  name: string;
+  kind: CatalogFitmentKind;
+  section: string;
+  parent?: string | null;
+}): Promise<CatalogFitment> {
+  const body = await getApiClient().post<Record<string, unknown>>(FITMENTS_PATH, {
+    name: input.name,
+    target_type: input.kind,
+    section: input.section,
+    ...(input.parent ? { parent: input.parent } : {}),
+  });
+  // ``fitsOf`` is the mapper the tree read already uses, so a filed branch arrives in the same shape
+  // the desk lists it in rather than needing a second reader of the same payload.
+  const [fit] = fitsOf([body]);
+  if (!fit) throw new Error("The fit came back without a name.");
+  return fit;
+}
+
+/**
+ * One branch of the fitment tree, as the desk names a claim.
+ *
+ * The type lives with the app's shared types because the merchant's picker reads the same payload: a fit
+ * a lead files here is the words a rep sees on a card, so there is one shape for it, and this module is
+ * where the desk's own reads hand it out.
+ */
+export type { CatalogFitment };
+
+/**
+ * Ask which fits are filed, for the picker a curator claims a row against.
+ *
+ * Send `section` for one vertical's tree, `parent` to walk one level under a branch, or `q` to search
+ * names. A lane this account cannot file answers 403 rather than empty, because "nobody filed fits there"
+ * and "this is not yours" are different instructions to follow.
+ */
+export async function fetchCatalogFitments(input: {
+  q?: string;
+  section?: string;
+  parent?: string;
+  kind?: string;
+} = {}): Promise<CatalogFitment[]> {
+  const body = await getApiClient().get<Record<string, unknown>>(FITMENTS_PATH, {
+    query: {
+      q: input.q || undefined,
+      section: input.section || undefined,
+      parent: input.parent || undefined,
+      target_type: input.kind || undefined,
+    },
+  });
+  return fitsOf(body?.results).slice(0, 40);
 }
 
 export async function createCatalogRow(draft: CatalogRowDraft): Promise<CatalogRow> {

@@ -44,6 +44,7 @@ import CatalogEarningsCard from "@/components/admin/CatalogEarningsCard";
 import { CatalogAskDesk } from "@/components/admin/CatalogAskDesk";
 import { CatalogFitCheckDesk } from "@/components/admin/CatalogFitCheckDesk";
 import { CatalogMakerDesk } from "@/components/admin/CatalogMakerDesk";
+import { CatalogFitDesk } from "@/components/admin/CatalogFitDesk";
 import { CatalogCoveragePanel } from "@/components/admin/CatalogCoveragePanel";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { useAppSelector } from "@/store/hooks";
@@ -823,6 +824,10 @@ export default function AdminCatalog() {
           knew the spelling, and a copy sold as the maker's own is a claim a till cannot walk back — so
           the list belongs beside the queue that decides the next row, not under the table. */}
       <CatalogMakerDesk isLead={isLead} />
+      {/* The words a fit is filed against. A row can only claim a branch that exists, so the make, the
+          model and the engine are decided here first — and never deleted here, because retiring a
+          branch takes every product's claim standing on it. */}
+      <CatalogFitDesk isLead={isLead} sections={sections} />
       <CatalogCoveragePanel
         sections={sections}
         unfiled={unfiled}

@@ -10,7 +10,7 @@
  * using it (it is what shop/product documents and backlinks store), and only
  * rows created after the cutover expose the Django UUID.
  */
-import type { MerchantCategory, PricingRecord, Product } from "@/types";
+import type { CatalogFitment, MerchantCategory, PricingRecord, Product } from "@/types";
 import { getApiClient } from "../index";
 import { unwrapList } from "../client";
 
@@ -67,6 +67,34 @@ function pricesOr(value: unknown): PricingRecord[] {
 function appVisibleId(row: Record<string, unknown>): string {
   const legacy = stringOr(row.legacyId);
   return legacy || stringOr(row.id);
+}
+
+/**
+ * One fitment claim as the API serves it, on either side of the same fact.
+ *
+ * Both the catalogue row and the shelf that was tapped in from it carry the fits of the master row, and
+ * the merchant's card and the curation desk have to print the same words for one claim — so both read
+ * through here rather than each keeping a translation that can fall behind.
+ */
+export function fitOf(raw: unknown): CatalogFitment | null {
+  if (!isRecord(raw)) return null;
+  const id = stringOr(raw.id);
+  if (!id) return null;
+  return {
+    id,
+    name: stringOr(raw.name),
+    targetType: stringOr(raw.target_type ?? raw.targetType),
+    parentId: optionalString(raw.parent_id ?? raw.parentId) ?? null,
+    fullPath: stringOr(raw.full_path ?? raw.fullPath),
+    note: stringOr(raw.fit_note ?? raw.fitNote),
+    verified: raw.is_verified === true || raw.isVerified === true,
+  };
+}
+
+/** The fits list of one row, in the order the backend files them. */
+export function fitsOf(value: unknown): CatalogFitment[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(fitOf).filter((fit): fit is CatalogFitment => fit !== null);
 }
 
 export function fromApiProduct(raw: unknown): Product {
