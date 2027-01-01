@@ -15,6 +15,8 @@
  *   GET    /api/v1/catalog/edits/?days&user&row             (lead)
  *   GET    /api/v1/catalog/asks/?status&row                 (lead)
  *   POST   /api/v1/catalog/asks/resolve/                    (lead, of that vertical)
+ *   GET    /api/v1/catalog/fitment-claims/?status&section&row
+ *   POST   /api/v1/catalog/fitment-claims/{id}/verify/      (curator, of that vertical)
  *   GET    /api/v1/catalog/credits/?days&user&status        (platform admin)
  *   GET    /api/v1/catalog/credits/mine/                    (the typist themself)
  *   POST   /api/v1/catalog/credits/pay/                     (platform admin)
@@ -47,6 +49,7 @@ const VARIANTS_PATH = "/api/v1/catalog/master-products/variants/";
 const WARRANTIES_PATH = "/api/v1/catalog/master-products/warranties/";
 const EDITS_PATH = "/api/v1/catalog/edits/";
 const ASKS_PATH = "/api/v1/catalog/asks/";
+const CLAIMS_PATH = "/api/v1/catalog/fitment-claims/";
 const CREDITS_PATH = "/api/v1/catalog/credits/";
 
 /** The backend's own page size for this table; the catalogue passes 200 rows. */
@@ -56,7 +59,9 @@ export type CatalogReview = "pending" | "approved" | "rejected";
 export type CatalogEditAction =
   | "created" | "edited" | "published" | "rejected" | "retired" | "restored"
   /** A shop stocked a size the catalogue never filed: an ask for the lead, not a typist's write. */
-  | "requested";
+  | "requested"
+  /** A fit was judged against the part. The row did not change — the claim did. */
+  | "verified";
 
 export interface CatalogSectionStat {
   key: string;
@@ -914,6 +919,99 @@ export async function resolveCatalogAsks(input: {
     }),
     skipped: (Array.isArray(body?.skipped) ? body.skipped : []).map((id) => stringOr(id)),
   };
+}
+
+/**
+ * Which side of the judgement a fit claim sits on. `all` is the desk's own word for "show me both",
+ * which is what a curator re-opening a decision needs; the server never serves it as a state.
+ */
+export type CatalogClaimState = "unverified" | "verified" | "all";
+
+/**
+ * One "this part fits that", as the desk has to judge it: the part, its maker, and the whole branch.
+ *
+ * `fitPath` is served already joined because a bare model name is not an answer — Toyota filed `GL`
+ * and Mercedes filed `GL`, and the person checking a brake shoe has to know which one was claimed.
+ */
+export interface CatalogFitmentClaim {
+  id: string;
+  rowId: string;
+  rowName: string;
+  name: string;
+  brand: string;
+  sectionKey: string;
+  categoryName: string;
+  targetId: string;
+  targetName: string;
+  targetType: string;
+  fitPath: string;
+  note: string;
+  verified: boolean;
+  claimedAt?: string;
+  reviewStatus: string;
+  isActive: boolean;
+}
+
+function claimOf(raw: unknown): CatalogFitmentClaim {
+  const row = isRecord(raw) ? raw : {};
+  return {
+    id: stringOr(row.id),
+    rowId: stringOr(row.rowId),
+    rowName: stringOr(row.rowName),
+    name: stringOr(row.name),
+    brand: stringOr(row.brand),
+    sectionKey: stringOr(row.sectionKey),
+    categoryName: stringOr(row.categoryName),
+    targetId: stringOr(row.targetId),
+    targetName: stringOr(row.targetName),
+    targetType: stringOr(row.targetType),
+    fitPath: stringOr(row.fitPath) || stringOr(row.targetName),
+    note: stringOr(row.note),
+    verified: booleanOr(row.verified),
+    claimedAt: optionalString(row.claimedAt),
+    reviewStatus: stringOr(row.reviewStatus),
+    isActive: booleanOr(row.isActive, true),
+  };
+}
+
+/**
+ * The fits waiting to be checked, the ones already settled, or one row's claims.
+ *
+ * The queue is narrowed to the verticals this account reads, server-side; `unverified` comes back with
+ * it so the panel's headline number and the list under it are counted by the same rule.
+ */
+export async function fetchCatalogFitmentClaims(
+  query: { status?: CatalogClaimState; section?: string; row?: string } = {},
+): Promise<{ claims: CatalogFitmentClaim[]; unverified: number }> {
+  const body = await getApiClient().get<{ claims?: unknown[]; unverified?: unknown }>(CLAIMS_PATH, {
+    query: {
+      status: query.status || undefined,
+      section: query.section || undefined,
+      row: query.row || undefined,
+    },
+  });
+  return {
+    claims: (body?.claims ?? []).map(claimOf),
+    unverified: numOf(body?.unverified),
+  };
+}
+
+/**
+ * Confirm a fit, or send it back to the queue — and the sentence that qualifies it if the fit is only
+ * true for the front axle. The row itself is not touched: this is a judgement about a pair, not a
+ * re-publish, and the server writes who made it and when into the catalogue's own trail.
+ */
+export async function verifyCatalogFitmentClaim(
+  id: string, input: { verified: boolean; note?: string },
+): Promise<CatalogFitmentClaim> {
+  const payload: Record<string, unknown> = { verified: input.verified };
+  // An absent note is not an empty note: the qualifier a typist filed ("front only") survives a
+  // curator who only came to confirm the fit, and clearing it stays a deliberate sentence.
+  if (typeof input.note === "string") payload.note = input.note.trim();
+  const body = await getApiClient().post<Record<string, unknown>>(
+    `${CLAIMS_PATH}${id}/verify/`, payload,
+  );
+  return claimOf(body);
 }
 
 /**

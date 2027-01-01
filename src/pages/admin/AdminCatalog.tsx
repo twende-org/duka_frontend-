@@ -42,6 +42,7 @@ import CatalogDeskTree, { sectionNodeId, wordNodeId, wordNameOf } from "@/compon
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import CatalogEarningsCard from "@/components/admin/CatalogEarningsCard";
 import { CatalogAskDesk } from "@/components/admin/CatalogAskDesk";
+import { CatalogFitCheckDesk } from "@/components/admin/CatalogFitCheckDesk";
 import { CatalogCoveragePanel } from "@/components/admin/CatalogCoveragePanel";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import { useAppSelector } from "@/store/hooks";
@@ -111,6 +112,9 @@ const editActionKeys: Record<CatalogEditEntry["action"], TranslationKey> = {
   retired: "admin.catalogEditRetired",
   restored: "admin.catalogEditRestored",
   requested: "admin.catalogEditRequested",
+  // Not a typing change: the row stayed as it was and a fit was judged. The label has to say so, or a
+  // lead skimming the feed reads it as somebody editing their work.
+  verified: "admin.catalogEditVerified",
 };
 
 /** Fields the audit trail compares, in the order a reviewer reads them. */
@@ -805,6 +809,15 @@ export default function AdminCatalog() {
           say which vertical needs the filing. Both sit above the tree deliberately: they decide where
           the curator's next row goes, so they are read before the table rather than after it. */}
       <CatalogAskDesk isLead={isLead} onOpenRow={openAskRow} onDecided={refreshCoverage} />
+      {/* Fits a typist claimed and nobody judged. A customer's "for a Boxer" is answered from these
+          rows with no review gate, so this queue is where a wrong fit is caught — read it before the
+          table, because the next row typed against the same branch inherits the mistake. */}
+      <CatalogFitCheckDesk
+        sectionNames={Object.fromEntries(
+          sections.map((item) => [item.key, item.name || item.nameSw || item.key]))}
+        onOpenRow={openAskRow}
+        onDecided={refreshCoverage}
+      />
       <CatalogCoveragePanel
         sections={sections}
         unfiled={unfiled}

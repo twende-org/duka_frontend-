@@ -1230,6 +1230,42 @@ const translations = {
   "admin.asksAnsweredToast": { sw: "{value} imejibiwa", en: "{value} is answered" },
   "admin.asksRefusedToast": { sw: "{value} imekataliwa", en: "{value} is refused" },
   "admin.asksSkipped": { sw: "{n} zilikuwa zimejibiwa na mtu mwingine", en: "{n} had already been answered by somebody else" },
+  // The fit-check queue: a typist's claim that a part goes on a vehicle or a device, judged before a
+  // shop repeats it to a customer. The words are the merchant's answer, so the panel says what is
+  // waiting rather than what is "done" — a checked fit can be sent back the next week.
+  "admin.fitsHeading": { sw: "Uwingiano unaosubiri uthibitisho", en: "Fits waiting to be checked" },
+  "admin.fitsDesc": {
+    sw: "Bidhaa zilizosemwa kulingana na gari au kifaa; mfanyakazi wataona jibu hili mara tu duka linapozipata.",
+    en: "Parts claimed to fit a vehicle or a device — a customer gets this answer as soon as a shop stocks the row.",
+  },
+  "admin.fitsFilterWaiting": { sw: "Zinazosubiri", en: "Waiting" },
+  "admin.fitsFilterChecked": { sw: "Zimethibitishwa", en: "Checked" },
+  "admin.fitsRetry": { sw: "Jaribu tena", en: "Try again" },
+  "admin.fitsEmptyWaiting": { sw: "Kila uwingiano umekaguliwa sasa hivi.", en: "Every claimed fit is checked right now." },
+  "admin.fitsEmptyChecked": { sw: "Hakuna uwingiano uliokaguliwa bado.", en: "Nothing has been checked yet." },
+  "admin.fitsKindMake": { sw: "Chapa ya gari", en: "Make" },
+  "admin.fitsKindModel": { sw: "Modeli", en: "Model" },
+  "admin.fitsKindEngine": { sw: "Injini", en: "Engine" },
+  "admin.fitsKindDevice": { sw: "Kifaa", en: "Device" },
+  "admin.fitsKindOther": { sw: "Nyingine", en: "Other" },
+  "admin.fitsClaimedTag": { sw: "iliandikwa", en: "claimed" },
+  "admin.fitsCheckedTag": { sw: "imekaguliwa", en: "checked" },
+  "admin.fitsRowOff": { sw: "bidhaa imezimwa", en: "row switched off" },
+  "admin.fitsOpenRow": { sw: "Fungua bidhaa", en: "Open the product" },
+  "admin.fitsQualify": { sw: "Ongeza sababu", en: "Add a reason" },
+  "admin.fitsConfirm": { sw: "Thibitisha uwingiano", en: "Confirm the fit" },
+  "admin.fitsSendBack": { sw: "Rudisha kwenye orodha", en: "Send back to the queue" },
+  "admin.fitsQualifyLabel": { sw: "Uwingiano huu ni wa nini", en: "What this fit is true for" },
+  "admin.fitsQualifyPlaceholder": {
+    sw: "Mfano: ya mbele tu, 2019 kuendelea",
+    en: "e.g. front only, 2019 up",
+  },
+  "admin.fitsQualifyHint": {
+    sw: "Maneno haya ndiyo duka litayomasomeza mfanyakazi.",
+    en: "These are the words a shop reads back at the counter.",
+  },
+  "admin.fitsConfirmedToast": { sw: "{fit} imekaguliwa", en: "{fit} is confirmed" },
+  "admin.fitsReopenedToast": { sw: "{fit} imerudi kwenye orodha", en: "{fit} is back in the queue" },
   // The scoreboard, counted by the server rather than guessed by this screen.
   "admin.coverageHeading": { sw: "Takwimu za katalogu", en: "Catalogue coverage" },
   "admin.coverageDesc": {
@@ -1412,6 +1448,9 @@ const translations = {
   "admin.catalogEditRetired": { sw: "Ilizimwa", en: "Switched off" },
   "admin.catalogEditRestored": { sw: "Ilitendishwa", en: "Restored" },
   "admin.catalogEditRequested": { sw: "Duka limeomba", en: "Shop asked" },
+  // A fit judged against the part rather than typed: the row did not change, so this is the only place
+  // that says whose eyes the claim passed and when.
+  "admin.catalogEditVerified": { sw: "Uwingiano umekaguliwa", en: "Fit checked" },
 
   // What one category asks a product to carry, and the camera that fills it in.
   "admin.catalogDetailsTitle": { sw: "Maarifa ya bidhaa hii", en: "Details for this product" },
