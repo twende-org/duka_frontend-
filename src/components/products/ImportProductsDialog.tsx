@@ -21,6 +21,7 @@ import { useBulkImportProducts } from "@/hooks/useProducts";
 import {
   PRODUCT_COLUMNS,
   TEMPLATE_EXAMPLE_ROW,
+  CatalogueSheetError,
   downloadProductsTemplate,
   parseProductsFile,
   type ProductColumnKey,
@@ -95,6 +96,11 @@ export const ImportProductsDialog: React.FC<ImportProductsDialogProps> = ({ isOp
       setFileName(file.name);
       setStage("preview");
     } catch (err) {
+      if (err instanceof CatalogueSheetError) {
+        // Named apart from a broken file because the fix is the other download, not a repair.
+        toast.error(t("inventory.import.catalogueSheet"));
+        return;
+      }
       console.error("Excel import parse failed:", err);
       toast.error(t("inventory.import.parseFailed"));
     } finally {

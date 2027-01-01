@@ -123,11 +123,64 @@ export function matrixToImportRows(matrix: string[][]): ProductImportRow[] {
   });
 }
 
+/**
+ * Words no shop would put on its own price list: what a part fits, which vertical it belongs to, the
+ * months of warranty as a number, and whether a handset needs its IMEI. Two of these is a catalogue
+ * sheet however the file was edited afterwards.
+ */
+const STRONG_CATALOGUE_HEADERS = ["fits", "section", "warrantymonths", "requiresimei"];
+
+/** Words a catalogue sheet carries that a shop might keep for itself, so they need the price check. */
+const WEAK_CATALOGUE_HEADERS = ["brand", "sizes", "colours", "warranty", "imageurl"];
+
+/** Words that say the file carries stock or money, which a catalogue identity sheet never does. */
+const STOCK_HEADERS = ["price", "quantity", "qty", "stock", "cost"];
+
+/**
+ * A catalogue sheet and a shop's price list are read by the same fold-and-drop rule, so a catalogue
+ * file uploaded here still yields its name, barcode and category columns and the import creates those
+ * as shop products priced zero, minting categories around them. That is a typist's work file turned
+ * into a shelf of free goods.
+ *
+ * Two tiers, because the words differ in who could own them. Two of the fits-vertical-IMEI-months
+ * columns is a catalogue sheet even with a hand-added Quantity column beside it. Brand, sizes,
+ * colours and a warranty line belong to both worlds, so those only refuse a file that carries no
+ * money or stock at all — which is how a clothing duka's priced list of brands and sizes keeps
+ * importing.
+ */
+export class CatalogueSheetError extends Error {
+  constructor() {
+    super("This is the staff catalogue sheet, not a shop price list");
+    this.name = "CatalogueSheetError";
+  }
+}
+
+/** The same fold headerToKey uses, so "Warranty Months" and "warranty_months" are one word. */
+function foldHeader(header: string): string {
+  return header.trim().toLowerCase().replace(/[\s_-]/g, "");
+}
+
+export function isCatalogueSheetHeader(headers: string[]): boolean {
+  const folded = headers.map(foldHeader);
+  const strong = folded.filter((header) => STRONG_CATALOGUE_HEADERS.includes(header)).length;
+  if (strong >= 2) return true;
+  const weak = folded.filter((header) => WEAK_CATALOGUE_HEADERS.includes(header)).length;
+  const stock = folded.some((header) => STOCK_HEADERS.some((word) => header.includes(word)));
+  return !stock && strong + weak >= 2;
+}
+
+/** Refuses before the rows are mapped, so a rejected sheet can never reach the preview or the API. */
+function refuseCatalogueSheet(matrix: string[][]) {
+  if (matrix.length > 0 && isCatalogueSheetHeader(matrix[0])) throw new CatalogueSheetError();
+}
+
 /** Parses an uploaded .xlsx or .csv file into rows the bulk-import API accepts. */
 export async function parseProductsFile(file: File): Promise<ProductImportRow[]> {
   const name = file.name.toLowerCase();
   if (name.endsWith(".csv") || file.type === "text/csv") {
-    return matrixToImportRows(parseCsvText(await file.text()));
+    const matrix = parseCsvText(await file.text());
+    refuseCatalogueSheet(matrix);
+    return matrixToImportRows(matrix);
   }
   const ExcelJS = (await import("exceljs/dist/exceljs.min.js")).default;
   const workbook = new ExcelJS.Workbook();
@@ -142,6 +195,7 @@ export async function parseProductsFile(file: File): Promise<ProductImportRow[]>
       )
     );
   });
+  refuseCatalogueSheet(matrix);
   return matrixToImportRows(matrix);
 }
 

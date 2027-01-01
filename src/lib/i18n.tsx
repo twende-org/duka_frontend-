@@ -1769,6 +1769,7 @@ const translations = {
   "inventory.import.rowsReady": { sw: "mistari iko tayari", en: "rows ready" },
   "inventory.import.noRows": { sw: "Hakuna mistari iliyopatikana kwenye faili hili", en: "No rows were found in this file" },
   "inventory.import.parseFailed": { sw: "Imeshindwa kusoma faili. Tumia kigezo kama mwongozo.", en: "Could not read the file. Use the template as a guide." },
+  "inventory.import.catalogueSheet": { sw: "Hili ni faili la katalogu kuu ya wafanyakazi, si orodha ya bei za duka. Likingizwape ingeongeza bidhaa bila bei. Pakua Kigezo hapo juu kwa bei na kiasi.", en: "This is the staff master-catalogue file, not your shop's price list. Importing it would add products with no price. Use Download Template above for prices and stock." },
   "inventory.import.quantityNote": { sw: "'Quantity' ni jumla kamili ya stoo baada ya kuhesabu — mfumo huhifadhi tofauti kwenye leja ya mienendo. Mistari yenye jina tu ndiyo huhifadhiwa.", en: "'Quantity' is the full counted stock — the system applies the difference on the movement ledger. Only rows with a name are saved." },
   "inventory.import.missingName": { sw: "{n} mistari haina jina", en: "{n} rows have no name" },
   "inventory.import.missingNameOne": { sw: "Jina linahitajika", en: "Name required" },
